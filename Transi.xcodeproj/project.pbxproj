@@ -9,7 +9,6 @@
 /* Begin PBXBuildFile section */
 		02F2462678C6CF075576571F /* TimetableManifest.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA1D343E9BA7330709940737 /* TimetableManifest.swift */; };
 		0B44975AC9BD4BE0A56ED202 /* StartTripButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = 452F8E6699EF4D0F83B53AB4 /* StartTripButton.swift */; };
-		0FDE8F61818236872DC9E286 /* Color.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA500BFE2A12B23900630226 /* Color.swift */; };
 		126730CE411913DA3806508D /* AppStateProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA467DEA2BE9156F00057872 /* AppStateProvider.swift */; };
 		1894D374318A431C478E60FC /* LineText.swift in Sources */ = {isa = PBXBuildFile; fileRef = DABAE4082ACC23DA00D66159 /* LineText.swift */; };
 		1D248E62F9533F78C9ED8B9B /* OfflineRoutingContext.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA0FF11E0EE0000000000008 /* OfflineRoutingContext.swift */; };
@@ -17,60 +16,45 @@
 		1EAA24AEB54C23B62ACDBF96 /* AnyCodable.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA5C43112F1458D600B08763 /* AnyCodable.swift */; };
 		2A002663011EE31F25341DB8 /* TransiWatchWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 270F125A268871EB95071220 /* TransiWatchWidget.swift */; };
 		2B7BBF71F4D0FFC65CC96E20 /* WatchSyncController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B281B78F7D531DF8376C9A6 /* WatchSyncController.swift */; };
-		2BD74626E9891E126F69423A /* UserDefaults.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA89EDE529BA981700C32F24 /* UserDefaults.swift */; };
 		3322E4A6AFEF9712A10FEFF4 /* CLLocationCoordinate2D.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAD9BF1C2B0ABAE9009F73AE /* CLLocationCoordinate2D.swift */; };
 		34A84902BE4994CE8A3287C9 /* StopIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA737DDF2B8FA76D0093FAC6 /* StopIcon.swift */; };
 		37D3CC30285C044A96E0F59B /* Line.swift in Sources */ = {isa = PBXBuildFile; fileRef = DABAE40A2ACC2E5200D66159 /* Line.swift */; };
 		3AEA5D29D343575C89A23BEF /* TripPlannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDD8B2D214B6C5232FA754A2 /* TripPlannerView.swift */; };
 		45F033B98FEB7F3729EB1CB7 /* StopListIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA89EDE929BB6FDC00C32F24 /* StopListIcon.swift */; };
-		48F1ECE171E68D4C7E4FBE79 /* WidgetStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9CD45B58B749D42042BC0AB0 /* WidgetStore.swift */; };
 		59218C566A20F6F32FE1CDED /* Util.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA855B762AF68BED00372C31 /* Util.swift */; };
 		5C9BDF6A1CA221A7C8F2087E /* StopsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7663F205C9EBD3DB2EB64941 /* StopsView.swift */; };
-		5CE0FEE22553F0B29BBC808E /* WidgetStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9CD45B58B749D42042BC0AB0 /* WidgetStore.swift */; };
 		629A7CCB2727A805CDE07941 /* DateTime.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA7A7D3E2A112FCB0002D7D7 /* DateTime.swift */; };
 		697D806E8866FBDAA2826C48 /* TransiWatchWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = EABB5BAB934E168F4AEB44A7 /* TransiWatchWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		6B15C0691A2C4EA090B5991D /* TripActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = C83B790C902B48CABFC94B04 /* TripActivityAttributes.swift */; };
 		6E70EF4CFD0B9FCE87DA908D /* Transi.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = DABD031C2A097ABE00FD2C4B /* Transi.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
-		6FF92F521438B17749014E8C /* DateTime.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA7A7D3E2A112FCB0002D7D7 /* DateTime.swift */; };
 		722E5E531CD74725AF173901 /* TripActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = C83B790C902B48CABFC94B04 /* TripActivityAttributes.swift */; };
 		7774E6C89EE5B6DD68BB35B4 /* Date.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA500BF72A11461300630226 /* Date.swift */; };
-		7C080F0A289BB764C7491EFD /* Trip.swift in Sources */ = {isa = PBXBuildFile; fileRef = DABD03272A0AF7B800FD2C4B /* Trip.swift */; };
 		7FAB80A3FA0100B3A4A627DF /* OfflineRoutingEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA0FF11E0EE0000000000002 /* OfflineRoutingEngine.swift */; };
 		80D48C58F1134B7BB5F50FB4 /* TripActivityLiveActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED5852F7EB3C40D79C06485E /* TripActivityLiveActivity.swift */; };
 		83A996B78BC632259FFAE71B /* WatchSyncController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B281B78F7D531DF8376C9A6 /* WatchSyncController.swift */; };
 		844D77162FA6E1F4E8ABA114 /* WatchBoardController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5BFF40C0E4FCB670E430D701 /* WatchBoardController.swift */; };
 		8567530C23E88EF33D6CAB45 /* TripPlannerController+Mapping.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAF4C8232F14236D00C6E906 /* TripPlannerController+Mapping.swift */; };
-		8772A58ADA9D6F5D60C4FC9F /* LineText.swift in Sources */ = {isa = PBXBuildFile; fileRef = DABAE4082ACC23DA00D66159 /* LineText.swift */; };
 		89CC49B54E458F5E9A215907 /* DeparturesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 839D4AEE373974C0BE8B6C0C /* DeparturesView.swift */; };
 		8E9C2BA72B05A681CFD6FD64 /* TicketCatalogueProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA7C1C0C2F90A00100A1B2C3 /* TicketCatalogueProvider.swift */; };
 		8EE4241C29E9F4F3536020E9 /* View.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAB0094D2B2E71BF009DF2CD /* View.swift */; };
 		90505F7AB9054555B073A116 /* TripProgress.swift in Sources */ = {isa = PBXBuildFile; fileRef = F99E5CA7DE1242479D9BA5C6 /* TripProgress.swift */; };
 		94993FACCEA8AE774E8947AB /* Errors.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA3F83DB2B1E7CB20006F41E /* Errors.swift */; };
-		9648706BDD17BF5F81E237B4 /* StopGps.swift in Sources */ = {isa = PBXBuildFile; fileRef = DABD03242A0AF76E00FD2C4B /* StopGps.swift */; };
-		999AE90AFBB59D5343FD93B4 /* CLLocationCoordinate2D.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAD9BF1C2B0ABAE9009F73AE /* CLLocationCoordinate2D.swift */; };
 		9B6DD5B57B89E41538EABFDD /* OfflineJourneyGrouper.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA0FF11E0EE000000000000C /* OfflineJourneyGrouper.swift */; };
 		A1C5E0F12B3D4A6E8F901201 /* TripScheduleController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C5E0F12B3D4A6E8F901202 /* TripScheduleController.swift */; };
 		A1C5E0F12B3D4A6E8F901203 /* ScheduledTripsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C5E0F12B3D4A6E8F901204 /* ScheduledTripsSheet.swift */; };
 		A7277DAE7CAE2DF6FB39A1ED /* OfflineStopResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA0FF11E0EE0000000000006 /* OfflineStopResolver.swift */; };
-		AB39616743863C1725C426BF /* Line.swift in Sources */ = {isa = PBXBuildFile; fileRef = DABAE40A2ACC2E5200D66159 /* Line.swift */; };
-		ABE3105CE9EE578229C3335B /* String.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA63553229E4957A00AAD7C0 /* String.swift */; };
 		AD850BF27EF28B5AB0B13234 /* Stored.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAB0094F2B2E7383009DF2CD /* Stored.swift */; };
-		ADA8CB19C6C6B3DF60AF67F2 /* Util.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA855B762AF68BED00372C31 /* Util.swift */; };
 		B3E2795ACD07C0F63CCF364A /* GlobalController.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAC95A0A2B77A92F005E93C7 /* GlobalController.swift */; };
 		B461B1D360A6456E97F48C1E /* OfflineTimetableRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA0FF11E0EE000000000000A /* OfflineTimetableRouter.swift */; };
 		B6623ADD70C3678A9D3B544D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = DAA817CB2974387C00E2FBB7 /* Assets.xcassets */; };
-		B68DB7C6ED47B5078F99110A /* Session.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAE714D82B2FA2E20059B8A1 /* Session.swift */; };
 		B7E21C4A9D3F4E5A8C6B1D02 /* TripQuestionIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7E21C4A9D3F4E5A8C6B1D01 /* TripQuestionIntent.swift */; };
 		B7E21C4A9D3F4E5A8C6B1D03 /* TripQuestionIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7E21C4A9D3F4E5A8C6B1D01 /* TripQuestionIntent.swift */; };
 		B9844009041983A0ED6807F8 /* OfflineRoutingTypes.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA0FF11E0EE0000000000004 /* OfflineRoutingTypes.swift */; };
 		BD585D5E279CB822CC718A76 /* JourneyDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2FF62B59337F97D6392ECCA /* JourneyDetailView.swift */; };
-		C7352909703C6DD4D9FA1C19 /* DeparturesWidgetViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B1A423500C32A4EFE47351E /* DeparturesWidgetViews.swift */; };
-		C8EAE656C96B2F00623551BE /* Stops.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAEF77B029744893008D66DE /* Stops.swift */; };
 		CC520F87F5A63DDA15A01260 /* SQLite.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA85A3A8B28DBCC43872EACA /* SQLite.swift */; };
 		CC8BC408FA53CEEE4E209119 /* TicketCatalogue.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA7C1C0A2F90A00100A1B2C3 /* TicketCatalogue.swift */; };
 		CE1760E88CB7C128AE59501A /* TripResultsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 640DEF1164A4926E9A7ACB1B /* TripResultsView.swift */; };
 		CF7A3E3B02F6B7934976E2A4 /* TripPlannerController.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAC95A0E2B77A948005E93C7 /* TripPlannerController.swift */; };
-		D8586BEABF16A1909F69109D /* Table.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAA817F729743B4B00E2FBB7 /* Table.swift */; };
 		DA0976BC2B68258E00ABD463 /* TripPlannerDatePicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA0976BB2B68258E00ABD463 /* TripPlannerDatePicker.swift */; };
 		DA09CC782F032B81006E4FB9 /* MarqueeText in Frameworks */ = {isa = PBXBuildFile; productRef = DA09CC772F032B81006E4FB9 /* MarqueeText */; };
 		DA0FF11E0EE0000000000001 /* OfflineRoutingEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA0FF11E0EE0000000000002 /* OfflineRoutingEngine.swift */; };
@@ -291,16 +275,12 @@
 /* Begin PBXFileReference section */
 		0B281B78F7D531DF8376C9A6 /* WatchSyncController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WatchSyncController.swift; sourceTree = "<group>"; };
 		270F125A268871EB95071220 /* TransiWatchWidget.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TransiWatchWidget.swift; sourceTree = "<group>"; };
-		421F3F83B254024C2D796600 /* TransiWatchWidget.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = TransiWatchWidget.entitlements; sourceTree = "<group>"; };
 		452F8E6699EF4D0F83B53AB4 /* StartTripButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StartTripButton.swift; sourceTree = "<group>"; };
 		5BFF40C0E4FCB670E430D701 /* WatchBoardController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WatchBoardController.swift; sourceTree = "<group>"; };
 		640DEF1164A4926E9A7ACB1B /* TripResultsView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TripResultsView.swift; sourceTree = "<group>"; };
 		7663F205C9EBD3DB2EB64941 /* StopsView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = StopsView.swift; sourceTree = "<group>"; };
-		806A84E82C77CF571974E829 /* Transi Watch App.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = "Transi Watch App.entitlements"; sourceTree = "<group>"; };
 		839D4AEE373974C0BE8B6C0C /* DeparturesView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DeparturesView.swift; sourceTree = "<group>"; };
-		8B1A423500C32A4EFE47351E /* DeparturesWidgetViews.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DeparturesWidgetViews.swift; sourceTree = "<group>"; };
 		9B6EEA5BBA49B272476768AC /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
-		9CD45B58B749D42042BC0AB0 /* WidgetStore.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WidgetStore.swift; sourceTree = "<group>"; };
 		A1C5E0F12B3D4A6E8F901202 /* TripScheduleController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TripScheduleController.swift; sourceTree = "<group>"; };
 		A1C5E0F12B3D4A6E8F901204 /* ScheduledTripsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduledTripsSheet.swift; sourceTree = "<group>"; };
 		A356CA7779338DA8ADF738D3 /* DepartureDetailView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DepartureDetailView.swift; sourceTree = "<group>"; };
@@ -472,9 +452,7 @@
 			isa = PBXGroup;
 			children = (
 				270F125A268871EB95071220 /* TransiWatchWidget.swift */,
-				8B1A423500C32A4EFE47351E /* DeparturesWidgetViews.swift */,
 				9B6EEA5BBA49B272476768AC /* Info.plist */,
-				421F3F83B254024C2D796600 /* TransiWatchWidget.entitlements */,
 			);
 			name = "Transi Watch Widget";
 			path = "Transi Watch Widget";
@@ -731,8 +709,6 @@
 				DDD8B2D214B6C5232FA754A2 /* TripPlannerView.swift */,
 				640DEF1164A4926E9A7ACB1B /* TripResultsView.swift */,
 				F2FF62B59337F97D6392ECCA /* JourneyDetailView.swift */,
-				9CD45B58B749D42042BC0AB0 /* WidgetStore.swift */,
-				806A84E82C77CF571974E829 /* Transi Watch App.entitlements */,
 			);
 			path = "Transi Watch App";
 			sourceTree = "<group>";
@@ -974,21 +950,6 @@
 			buildActionMask = 2147483647;
 			files = (
 				2A002663011EE31F25341DB8 /* TransiWatchWidget.swift in Sources */,
-				C7352909703C6DD4D9FA1C19 /* DeparturesWidgetViews.swift in Sources */,
-				48F1ECE171E68D4C7E4FBE79 /* WidgetStore.swift in Sources */,
-				C8EAE656C96B2F00623551BE /* Stops.swift in Sources */,
-				D8586BEABF16A1909F69109D /* Table.swift in Sources */,
-				B68DB7C6ED47B5078F99110A /* Session.swift in Sources */,
-				7C080F0A289BB764C7491EFD /* Trip.swift in Sources */,
-				9648706BDD17BF5F81E237B4 /* StopGps.swift in Sources */,
-				AB39616743863C1725C426BF /* Line.swift in Sources */,
-				ADA8CB19C6C6B3DF60AF67F2 /* Util.swift in Sources */,
-				6FF92F521438B17749014E8C /* DateTime.swift in Sources */,
-				8772A58ADA9D6F5D60C4FC9F /* LineText.swift in Sources */,
-				0FDE8F61818236872DC9E286 /* Color.swift in Sources */,
-				ABE3105CE9EE578229C3335B /* String.swift in Sources */,
-				999AE90AFBB59D5343FD93B4 /* CLLocationCoordinate2D.swift in Sources */,
-				2BD74626E9891E126F69423A /* UserDefaults.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1149,7 +1110,6 @@
 				3AEA5D29D343575C89A23BEF /* TripPlannerView.swift in Sources */,
 				CE1760E88CB7C128AE59501A /* TripResultsView.swift in Sources */,
 				BD585D5E279CB822CC718A76 /* JourneyDetailView.swift in Sources */,
-				5CE0FEE22553F0B29BBC808E /* WidgetStore.swift in Sources */,
 				7FAB80A3FA0100B3A4A627DF /* OfflineRoutingEngine.swift in Sources */,
 				9B6DD5B57B89E41538EABFDD /* OfflineJourneyGrouper.swift in Sources */,
 				1D248E62F9533F78C9ED8B9B /* OfflineRoutingContext.swift in Sources */,
@@ -1219,7 +1179,6 @@
 			baseConfigurationReference = DA80284C2B24E39D0011390B /* Release.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				CODE_SIGN_ENTITLEMENTS = "Transi Watch Widget/TransiWatchWidget.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_TEAM = 8G65S9KX9U;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -1248,7 +1207,6 @@
 			baseConfigurationReference = DA80284C2B24E39D0011390B /* Release.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				CODE_SIGN_ENTITLEMENTS = "Transi Watch Widget/TransiWatchWidget.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_TEAM = 8G65S9KX9U;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -1550,7 +1508,6 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = NO;
-				CODE_SIGN_ENTITLEMENTS = "Transi Watch App/Transi Watch App.entitlements";
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_ASSET_PATHS = "";
@@ -1586,7 +1543,6 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = NO;
-				CODE_SIGN_ENTITLEMENTS = "Transi Watch App/Transi Watch App.entitlements";
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_ASSET_PATHS = "";

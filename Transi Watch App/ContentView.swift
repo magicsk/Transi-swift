@@ -17,7 +17,7 @@ struct ContentView: View {
         }
         .id(navigationID)
         .onOpenURL { url in
-            // transi://table/<stop id>, from the widget; -1 follows the nearest stop.
+            // transi://table/<stop id>/…, as a departure Live Activity links it; -1 follows the nearest stop.
             guard url.host == "table", url.pathComponents.count >= 2, let stopId = Int(url.pathComponents[1]) else {
                 return
             }
