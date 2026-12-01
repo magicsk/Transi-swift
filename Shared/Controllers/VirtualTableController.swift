@@ -57,20 +57,18 @@ class VirtualTableController: ObservableObject {
         } else {
             readInfoTexts = []
         }
-        var config: SocketIOClientConfiguration = [
-            .path("/rt/sio2"),
-            .version(.three),
-            .log(false),
-            .reconnects(true),
-            .reconnectAttempts(-1),
-            .reconnectWaitMax(1),
-            .reconnectWait(1),
-        ]
-        #if os(watchOS)
-        // watchOS allows WebSockets only to audio and VoIP apps, so the watch long-polls over HTTP.
-        config.insert(.forcePolling(true))
-        #endif
-        manager = SocketManager(socketURL: URL(string: GlobalController.iApiBaseUrl)!, config: config)
+        manager = SocketManager(
+            socketURL: URL(string: GlobalController.iApiBaseUrl)!,
+            config: [
+                .path("/rt/sio2"),
+                .version(.three),
+                .log(false),
+                .reconnects(true),
+                .reconnectAttempts(-1),
+                .reconnectWaitMax(1),
+                .reconnectWait(1),
+            ]
+        )
         socket = manager.defaultSocket
         startListeners()
     }
@@ -202,7 +200,8 @@ class VirtualTableController: ObservableObject {
 
     private func fetchTrainDepartures() {
         let stop = currentStop
-        fetchTrains(at: stop) { [weak self] trains in
+        fetchTrains(at: stop) { [weak self] result in
+            let trains = try? result.get()
             guard let self = self, self.currentStop.id == stop.id else { return }
             self.connectionsProcessingQueue.async { [weak self] in
                 guard let self = self else { return }
@@ -509,14 +508,5 @@ class VirtualTableController: ObservableObject {
         guard currentStop.name == nil, let stop = GlobalController.getStopById(currentStop.id) else { return }
         currentStop = stop
         disconnect(reconnect: true)
-    }
-}
-
-/// Trains leaving `stop`, with ŽSR's live delays, on the main thread: none away from railway stations,
-/// nil when the request fails.
-func fetchTrains(at stop: Stop, completion: @escaping ([TrainDeparture]?) -> Void) {
-    guard stop.type == "train" else { return completion([]) }
-    fetchMagicApi(endpoint: "/trains/departures/\(stop.id)", type: TrainDeparturesResponse.self) { result in
-        completion(try? result.get().departures)
     }
 }

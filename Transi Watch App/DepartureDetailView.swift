@@ -29,7 +29,6 @@ struct DepartureDetailView: View {
             }
     }
     private var live: Connection { onBoard ?? latest }
-    private var vehicle: VehicleInfo? { virtualTable.vehicleInfo.first { $0.issi == live.busID } }
 
     var body: some View {
         let live = live
@@ -83,23 +82,9 @@ struct DepartureDetailView: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
-            if live.stuck {
-                Label("The vehicle is stuck", systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.yellow)
-            }
             if live.type == "online" && live.lastStopName != "none" {
                 Section("Now at") {
                     Label(live.lastStopName, systemImage: "mappin.and.ellipse")
-                }
-            }
-            if live.type == "online", let vehicle {
-                Section("Vehicle") {
-                    Text(vehicle.type)
-                    Label(
-                        vehicle.ac ? "Air conditioning" : "No air conditioning",
-                        systemImage: vehicle.ac ? "snowflake" : "snowflake.slash"
-                    )
-                    LabeledContent("Number", value: String(live.busID.dropFirst(2)))
                 }
             }
         }

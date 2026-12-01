@@ -66,9 +66,11 @@ func fetchMagicApi<T: Decodable & Sendable>(
 }
 
 func fetchBApiPost<T: Decodable & Sendable>(
-    endpoint: String, jsonBody: Data, type: T.Type, completion: @escaping (Result<T, Error>) -> Void
+    endpoint: String, jsonBody: Data, type: T.Type, timeout: TimeInterval? = nil,
+    completion: @escaping (Result<T, Error>) -> Void
 ) {
     var request = URLRequest(url: URL(string: "\(GlobalController.bApiBaseUrl)\(endpoint)")!)
+    if let timeout { request.timeoutInterval = timeout }
     request.httpMethod = "POST"
     request.setValue("\(String(describing: jsonBody.count))", forHTTPHeaderField: "Content-Length")
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -80,10 +82,11 @@ func fetchBApiPost<T: Decodable & Sendable>(
 }
 
 func fetchBApi<T: Decodable & Sendable>(
-    endpoint: String, type: T.Type, completion: @escaping (Result<T, Error>) -> Void
+    endpoint: String, type: T.Type, timeout: TimeInterval? = nil, completion: @escaping (Result<T, Error>) -> Void
 ) {
     // print(endpoint)
     var request = URLRequest(url: URL(string: "\(GlobalController.bApiBaseUrl)\(endpoint)")!)
+    if let timeout { request.timeoutInterval = timeout }
     request.setValue(S_USER_AGENT, forHTTPHeaderField: "User-Agent")
     request.setValue(GlobalController.bApiKey, forHTTPHeaderField: "x-api-key")
     request.setValue(GlobalController.getSessionToken(), forHTTPHeaderField: "x-session")
@@ -117,4 +120,17 @@ func fetchIApi<T: Decodable & Sendable>(
     request.setValue(G_USER_AGENT, forHTTPHeaderField: "User-Agent")
 
     fetchData(request: request, type: type, completion: completion)
+}
+
+/// Trains leaving `stop`, with ŽSR's live delays, on the main thread: none away from railway stations. Our API
+/// refuses while ŽSR has no live trains; a `URLError` means it wasn't reached.
+func fetchTrains(
+    at stop: Stop, timeout: TimeInterval? = nil, completion: @escaping (Result<[TrainDeparture], Error>) -> Void
+) {
+    guard stop.type == "train" else { return completion(.success([])) }
+    fetchMagicApi(
+        endpoint: "/trains/departures/\(stop.id)", type: TrainDeparturesResponse.self, timeout: timeout
+    ) { result in
+        completion(result.map(\.departures))
+    }
 }

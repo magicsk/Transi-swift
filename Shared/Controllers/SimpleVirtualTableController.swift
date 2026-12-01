@@ -185,7 +185,8 @@ class SimpleVirtualTableController: ObservableObject {
 
     private func fetchTrainDepartures() {
         guard let stop = GlobalController.getStopById(currentStop) else { return }
-        fetchTrains(at: stop) { [weak self] trains in
+        fetchTrains(at: stop) { [weak self] result in
+            let trains = try? result.get()
             self?.connectionsProcessingQueue.async { [weak self] in
                 guard let self = self else { return }
                 // A failed refresh leaves the board's own trains; only a fresh list ends a train's Live Activity.

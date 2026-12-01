@@ -25,7 +25,11 @@ struct GlobalController {
     static let appState = AppStateProvider()
     static let locationProvider = LocationProvider()
     static let stopsListProvider = StopsListProvider()
+    #if os(watchOS)
+    static let virtualTable = WatchBoardController()
+    #else
     static let virtualTable = VirtualTableController()
+    #endif
     static let tripPlanner = TripPlannerController()
     #if os(iOS)
     static let tripLiveActivity = TripLiveActivityController()
@@ -124,6 +128,12 @@ struct GlobalController {
                 tripSchedule.sync(opened: true)
                 tripSchedule.runTappedReminder()
                 #endif
+            #if os(watchOS)
+            case .inactive:
+                // Wrist down, or under Control Center, the board stops loading and shows the last load's clock times;
+                // back in front it loads again.
+                virtualTable.disconnect()
+            #endif
             default:
                 break
         }
@@ -194,7 +204,8 @@ struct GlobalController {
         let sessionRequestBody = SessionReq()
         let jsonBody = try! JSONEncoder().encode(sessionRequestBody)
 
-        fetchBApiPost(endpoint: "/mobile/v1/startup", jsonBody: jsonBody, type: Session.self) { result in
+        // Its waiters give up after 10 s, and while it runs no other request can start a session.
+        fetchBApiPost(endpoint: "/mobile/v1/startup", jsonBody: jsonBody, type: Session.self, timeout: 15) { result in
             switch result {
             case .success(let data):
                 sessionToken = data.session

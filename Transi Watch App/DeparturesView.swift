@@ -16,7 +16,7 @@ struct DeparturesView: View {
     @State private var favoriteTaps = 0
 
     private enum Route: Hashable {
-        case stops, tripPlanner, serviceInfo
+        case stops, tripPlanner
     }
 
     private var stop: Stop { virtualTable.currentStop }
@@ -25,7 +25,7 @@ struct DeparturesView: View {
     var body: some View {
         List {
             if virtualTable.connections.isEmpty {
-                // The header says why it's still loading: reconnecting, locating, or location off.
+                // The header says why it's still loading: offline, locating, or location off.
                 Section {
                     status
                 } header: {
@@ -64,16 +64,6 @@ struct DeparturesView: View {
                 .accessibilityLabel("Plan Trip")
             }
             ToolbarItemGroup(placement: .bottomBar) {
-                Button { route = .serviceInfo } label: {
-                    Image(systemName: "exclamationmark.bubble")
-                        .symbolVariant(virtualTable.unreadInfoCount > 0 ? .fill : .none)
-                        .foregroundStyle(virtualTable.unreadInfoCount > 0 ? .orange : .primary)
-                }
-                .accessibilityLabel(
-                    virtualTable.unreadInfoCount > 0
-                        ? String(localized: "Service Info, \(virtualTable.unreadInfoCount) unread")
-                        : String(localized: "Service Info")
-                )
                 Spacer()
                 if stop.id > 0 {
                     Button {
@@ -92,15 +82,15 @@ struct DeparturesView: View {
             switch route {
             case .stops: StopsView()
             case .tripPlanner: TripPlannerView()
-            case .serviceInfo: ServiceInfoView()
             }
         }
     }
 
     @ViewBuilder
     private var header: some View {
-        if virtualTable.socketStatus != .connected {
-            Label("Connecting…", systemImage: "wifi.exclamationmark")
+        if virtualTable.loadFailed {
+            // The rows, if any, count down from the last load.
+            Label("Offline", systemImage: "wifi.exclamationmark")
         } else if virtualTable.changeLocation {
             // Following the location, but without a fix the board shows a fallback stop, not the nearest one.
             if LocationProvider.lastLocation != nil {
@@ -116,7 +106,7 @@ struct DeparturesView: View {
     /// Loading, empty and offline states, before there are departures to show.
     @ViewBuilder
     private var status: some View {
-        if stopsList.unmodifiedStops.isEmpty && stopsList.fetchError {
+        if virtualTable.loadFailed || stopsList.unmodifiedStops.isEmpty && stopsList.fetchError {
             ContentUnavailableView(
                 "No Connection", systemImage: "wifi.slash",
                 description: Text("Transi will try again in a moment.")
@@ -168,9 +158,6 @@ struct DepartureRow: View {
                 if !platform.isEmpty {
                     Text(platform).fontWeight(.semibold)
                 }
-                if connection.stuck {
-                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
-                }
                 if hasLastStop {
                     // Where the vehicle is now, marked like on the iPhone so it doesn't read as a via stop.
                     StopIcon()
@@ -195,42 +182,12 @@ struct DepartureRow: View {
                 connection.departureTimeRemaining.replacingOccurrences(of: "~", with: ""),
                 platform.isEmpty ? nil : String(localized: "platform \(platform)"),
                 connection.type == "online" ? connection.delayText : String(localized: "scheduled"),
-                connection.stuck ? String(localized: "vehicle stuck") : nil,
                 hasLastStop ? String(localized: "now at \(connection.lastStopName)") : nil,
             ].compactMap { $0 }.joined(separator: ", ")
         )
     }
 
     private var hasLastStop: Bool { connection.type == "online" && connection.lastStopName != "none" }
-}
-
-/// The operator's notices about closures and diversions.
-struct ServiceInfoView: View {
-    @StateObject private var virtualTable = GlobalController.virtualTable
-
-    var body: some View {
-        List {
-            if virtualTable.infoTexts.isEmpty && virtualTable.socketStatus != .connected {
-                // Offline, no notices have come yet; "everything runs as planned" would be a guess.
-                ContentUnavailableView(
-                    "Connecting…", systemImage: "wifi.exclamationmark",
-                    description: Text("Notices load once Transi is online.")
-                )
-            } else if virtualTable.infoTexts.isEmpty {
-                ContentUnavailableView(
-                    "No Service Info", systemImage: "checkmark.circle",
-                    description: Text("Everything runs as planned.")
-                )
-            } else {
-                ForEach(virtualTable.infoTexts, id: \.self) { text in
-                    Text(text).font(.footnote)
-                }
-            }
-        }
-        .navigationTitle("Service Info")
-        .onAppear { virtualTable.markInfoTextsRead() }
-        .onChange(of: virtualTable.infoTexts) { virtualTable.markInfoTextsRead() }
-    }
 }
 
 /// The departure's clock time, which can't go stale like a countdown; "~" marks timetable-only ones like the board.
