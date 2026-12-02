@@ -171,14 +171,9 @@ class VirtualTableController: ObservableObject {
 
             switch result {
             case .success(let response):
-                var newRegionalConnections = response.current.map {
-                    Connection(from: $0, for: stop)
-                }
-                newRegionalConnections.removeAll { connection in
-                    connection.departureTimeRaw < (Date().timeIntervalSince1970 + 15)
-                        || connection.type != "online"
-                        || terminates(connection, at: stop.name)
-                }
+                let newRegionalConnections = liveRegionalDepartures(
+                    response, at: stop, now: Date().timeIntervalSince1970
+                )
 
                 self.connectionsProcessingQueue.async { [weak self] in
                     guard let self = self else { return }
@@ -219,29 +214,12 @@ class VirtualTableController: ObservableObject {
         }
     }
 
-    private func getRegionalConnection(_ connection: Connection) -> Connection? {
-        return internalRegionalConnections.first(where: { isSameDeparture($0, connection, within: 0) })
-    }
-
     private func sortAndPublishConnections() {
         connectionsProcessingQueue.async { [weak self] in
             guard let self = self else { return }
-            var connectionsForPublish = self.internalConnections.map { connection in
-                if connection.type != "online", var regionalConnection = self.getRegionalConnection(connection) {
-                    regionalConnection.platform = connection.platform
-                    return regionalConnection
-                }
-                return connection
-            }
-            let newRegionalConnections = self.internalRegionalConnections.filter { regionalConnection in
-                regionalConnection.departureTimeCP < Date().timeIntervalSince1970
-                    && !self.internalConnections.contains {
-                        $0.type == "online"
-                            ? isSameDeparture($0, regionalConnection)
-                            : isSameDeparture($0, regionalConnection, within: 0)
-                    }
-            }
-            connectionsForPublish.append(contentsOf: newRegionalConnections)
+            var connectionsForPublish = mergeRegionalDepartures(
+                self.internalRegionalConnections, into: self.internalConnections, now: Date().timeIntervalSince1970
+            )
             connectionsForPublish = mergeTrainDepartures(
                 self.internalTrains.departures, at: self.internalTrains.stopId, into: connectionsForPublish,
                 now: Date().timeIntervalSince1970

@@ -216,6 +216,40 @@ func terminates(headsign: String, at stopName: String?) -> Bool {
     return headsign == stopName || (headsign == "AS" && stopName == "Autobusová stanica")
 }
 
+/// IDS BK's live departures from `stop` that can still be caught: without timetable-only ones, those leaving within
+/// 15 s, and trips ending here.
+func liveRegionalDepartures(
+    _ response: RegionalConnectionsResponse, at stop: Stop, now: TimeInterval
+) -> [Connection] {
+    response.current.map { Connection(from: $0, for: stop) }.filter { connection in
+        connection.departureTimeRaw >= now + 15 && connection.type == "online" && !terminates(connection, at: stop.name)
+    }
+}
+
+/// The socket's board with IDS BK's live departures (`liveRegionalDepartures`): a timetable-only row takes IDS BK's
+/// live data for the same departure, keeping its platform, and IDS BK's rows past their schedule that the board no
+/// longer lists are added.
+func mergeRegionalDepartures(_ regional: [Connection], into board: [Connection], now: TimeInterval) -> [Connection] {
+    let merged = board.map { connection in
+        if connection.type != "online",
+           var regionalConnection = regional.first(where: { isSameDeparture($0, connection, within: 0) })
+        {
+            regionalConnection.platform = connection.platform
+            return regionalConnection
+        }
+        return connection
+    }
+    let late = regional.filter { regionalConnection in
+        regionalConnection.departureTimeCP < now
+            && !board.contains {
+                $0.type == "online"
+                    ? isSameDeparture($0, regionalConnection)
+                    : isSameDeparture($0, regionalConnection, within: 0)
+            }
+    }
+    return merged + late
+}
+
 struct RegionalConnectionsResponse: Codable {
     let current: [RegionalConnection]
 }
