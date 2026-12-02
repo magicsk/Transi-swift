@@ -64,7 +64,14 @@ struct MapBottomSheetView: View {
                     .padding(.top, 24.0)
                     .padding(.horizontal, 20.0)
                     Spacer()
-                    VirtualTableList()
+                    // From iOS 26 an inset-grouped list starts with a wide top margin, which left a band between the
+                    // stop's name and its departures.
+                    if #available(iOS 26.0, *) {
+                        VirtualTableList()
+                            .contentMargins(.top, 0, for: .scrollContent)
+                    } else {
+                        VirtualTableList()
+                    }
                 }
                 .navigationBarHidden(true)
                 .navigationTitle(Text(virtualTableController.currentStop.name ?? "Loading..."))
