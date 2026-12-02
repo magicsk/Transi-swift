@@ -103,9 +103,19 @@ struct DeparturesView: View {
         }
     }
 
-    /// Loading, empty and offline states, before there are departures to show.
+    /// Loading, empty and offline states, before there are departures to show: on the background, not on a row, which
+    /// would run edge to edge under the star.
     @ViewBuilder
     private var status: some View {
+        Group {
+            statusContent
+        }
+        .frame(maxWidth: .infinity)
+        .listRowBackground(Color.clear)
+    }
+
+    @ViewBuilder
+    private var statusContent: some View {
         if virtualTable.loadFailed || stopsList.unmodifiedStops.isEmpty && stopsList.fetchError {
             ContentUnavailableView(
                 "No Connection", systemImage: "wifi.slash",
@@ -117,13 +127,8 @@ struct DeparturesView: View {
                 description: Text("Nothing leaves this stop soon.")
             )
         } else {
-            HStack {
-                Spacer()
-                ProgressView()
-                Spacer()
-            }
-            .listRowBackground(Color.clear)
-            .accessibilityLabel("Loading departures")
+            ProgressView()
+                .accessibilityLabel("Loading departures")
         }
     }
 }
