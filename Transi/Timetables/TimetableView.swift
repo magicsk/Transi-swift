@@ -39,12 +39,42 @@ struct TimetableView: View {
             ZStack {
                 Color.systemGroupedBackground.edgesIgnoringSafeArea(.all)
                 VStack(alignment: .leading, spacing: 15.0) {
-                    Picker("Direction", selection: $selectedDirection) {
+                    let directionPicker = Picker("Direction", selection: $selectedDirection) {
                         ForEach(directions) { direction in
                             Text(direction.name).tag(direction)
                         }
                     }
-                    .pickerStyle(.segmented)
+                    let directionMenu = Menu {
+                        directionPicker
+                    } label: {
+                        HStack(spacing: 12) {
+                            Text(selectedDirection.name)
+                                .foregroundStyle(.primary)
+                                .multilineTextAlignment(.leading)
+                                // The menu's label otherwise stops at four lines.
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            Image(systemName: "chevron.up.chevron.down")
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 2)
+                    }
+                    .controlSize(.large)
+                    // A fixed radius, not the capsule: a capsule around a name wrapped at large text sizes clips it.
+                    .buttonBorderShape(.roundedRectangle(radius: 24))
+                    .accessibilityLabel("Direction")
+                    .accessibilityValue(selectedDirection.name)
+                    // A segment shows one line, which would cut off a direction's second destination or a long
+                    // regional stop name; the menu's label wraps to show the whole name.
+                    ViewThatFits(in: .horizontal) {
+                        directionPicker.pickerStyle(.segmented)
+                        if #available(iOS 26.0, *) {
+                            directionMenu.buttonStyle(.glass)
+                        } else {
+                            directionMenu.buttonStyle(.bordered)
+                        }
+                    }
 
                     let sliderEnd = Double(lastDepartureIndex < 1 ? 1 : lastDepartureIndex)
                     Slider(

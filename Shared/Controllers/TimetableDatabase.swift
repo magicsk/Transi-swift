@@ -613,6 +613,20 @@ class TimetableDatabase: ObservableObject {
                 return
             }
 
+            // Newer builds split every line by the order of its stops and name each direction after its branches.
+            // The feeds' own direction ids, used below for older builds, mix both ways on trains.
+            if !scheduleDb.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'line_directions'").isEmpty {
+                let directions = scheduleDb.query(
+                    "SELECT direction_id, name FROM line_directions WHERE route_short_name = ? ORDER BY direction_id",
+                    params: [shortName]
+                ).compactMap { row -> Direction? in
+                    guard let id = row["direction_id"] as? Int, let name = row["name"] as? String else { return nil }
+                    return Direction(directionId: id, direction: name)
+                }
+                DispatchQueue.main.async { completion(directions) }
+                return
+            }
+
             let allRouteRows = baseDb.query("SELECT route_id, feed FROM routes WHERE route_short_name = ?", params: [shortName])
             if allRouteRows.isEmpty {
                 DispatchQueue.main.async { completion([]) }
