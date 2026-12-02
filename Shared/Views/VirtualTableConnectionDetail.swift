@@ -11,11 +11,16 @@ struct VirtualTableConnectionDetail: View {
     var connection: Connection
     var vehicleInfo: VehicleInfo?
     var virtualTable: Bool
+    /// The imhd.sk base URL that serves vehicle pictures. The Live Activity passes none, since it can't load images.
+    // ponytail: so the Live Activity shows no picture for series that aren't bundled; caching the app's download in the
+    // app group would let it show them too.
+    var imageServer: String?
 
-    init(_ connection: Connection, _ vehicleInfo: VehicleInfo?, _ virtualTable: Bool = false) {
+    init(_ connection: Connection, _ vehicleInfo: VehicleInfo?, _ virtualTable: Bool = false, imageServer: String? = nil) {
         self.connection = connection
         self.vehicleInfo = vehicleInfo
         self.virtualTable = virtualTable
+        self.imageServer = imageServer
     }
 
     var body: some View {
@@ -25,11 +30,8 @@ struct VirtualTableConnectionDetail: View {
         let smallFont: Font = virtualTable ? .caption : .system(size: 12.0)
         VStack {
             HStack(alignment: .bottom) {
-                if connection.type == "online" && vehicleInfo != nil {
-                    // Decorative: VoiceOver would read the asset name; the vehicle type is spelled out below.
-                    Image(decorative: "\(vehicleInfo!.imgt)-\(String(vehicleInfo!.img).leftPadding(toLength: 4, withPad: "0"))")
-                        .resizable()
-                        .scaledToFit()
+                if connection.type == "online", let vehicleInfo {
+                    VehicleImage(vehicleInfo: vehicleInfo, server: imageServer)
                         .maxHeight(virtualTable ? 40.0 : 55.0)
                 }
                 Spacer()
@@ -75,6 +77,32 @@ struct VirtualTableConnectionDetail: View {
                         .accessibilityHidden(true)
                     Text(connection.delayText).font(font)
                 }
+            }
+        }
+    }
+}
+
+/// The vehicle's side view: the bundled picture, else the same one from imhd.sk when there is a server to load it from.
+/// Decorative: VoiceOver would read the asset name, and the vehicle type is spelled out below it.
+private struct VehicleImage: View {
+    let vehicleInfo: VehicleInfo
+    let server: String?
+
+    var body: some View {
+        // Named like the realtime data's keys; see Shared/VehicleAssets.md.
+        let name = "\(vehicleInfo.imgt)-\(String(vehicleInfo.img).leftPadding(toLength: 4, withPad: "0"))"
+        if UIImage(named: name) != nil {
+            Image(decorative: name)
+                .resizable()
+                .scaledToFit()
+        } else if let server, vehicleInfo.img > 0 {
+            // imhd.sk ignores the slug after the ID; the key keeps one cached copy per series. An unknown `vs` ID gets a
+            // reply that isn't an image and shows nothing; ID 0 (no picture in the feed) would get a generic bus outline.
+            AsyncImage(url: URL(string: "\(server)/ba/media/\(vehicleInfo.imgt)/\(String(vehicleInfo.img).leftPadding(toLength: 8, withPad: "0"))/\(name)")) { phase in
+                phase.image?
+                    .resizable()
+                    .scaledToFit()
+                    .accessibilityHidden(true)
             }
         }
     }

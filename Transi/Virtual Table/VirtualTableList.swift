@@ -38,7 +38,7 @@ struct VirtualTableList: View {
                             ).id(connection.id)
                             // A row of its own: inserting a row animates, but on iOS 27 a row growing in place jumps.
                             if expanded.wrappedValue {
-                                VirtualTableConnectionDetail(connection, vehicleInfo, true)
+                                VirtualTableConnectionDetail(connection, vehicleInfo, true, imageServer: GlobalController.iApiBaseUrl)
                                     .contentShape(Rectangle())
                                     .onTapGesture { withAnimation { expanded.wrappedValue = false } }
                             }
