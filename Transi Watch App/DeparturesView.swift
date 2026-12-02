@@ -158,6 +158,9 @@ struct DepartureRow: View {
                 if !platform.isEmpty {
                     Text(platform).fontWeight(.semibold)
                 }
+                if connection.stuck {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
+                }
                 if hasLastStop {
                     // Where the vehicle is now, marked like on the iPhone so it doesn't read as a via stop.
                     StopIcon()
@@ -182,6 +185,7 @@ struct DepartureRow: View {
                 connection.departureTimeRemaining.replacingOccurrences(of: "~", with: ""),
                 platform.isEmpty ? nil : String(localized: "platform \(platform)"),
                 connection.type == "online" ? connection.delayText : String(localized: "scheduled"),
+                connection.stuck ? String(localized: "vehicle stuck") : nil,
                 hasLastStop ? String(localized: "now at \(connection.lastStopName)") : nil,
             ].compactMap { $0 }.joined(separator: ", ")
         )

@@ -82,6 +82,10 @@ struct DepartureDetailView: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
+            if live.stuck {
+                Label("The vehicle is stuck", systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.yellow)
+            }
             if live.type == "online" && live.lastStopName != "none" {
                 Section("Now at") {
                     Label(live.lastStopName, systemImage: "mappin.and.ellipse")
