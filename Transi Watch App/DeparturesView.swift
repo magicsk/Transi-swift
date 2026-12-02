@@ -14,6 +14,10 @@ struct DeparturesView: View {
     @State private var route: Route?
     /// Taps on the favorite star, for its haptic; the star also changes with the stop or a sync.
     @State private var favoriteTaps = 0
+    /// Long presses on the star, for their haptic.
+    @State private var favoriteOpens = 0
+    /// The star was held: lifting the finger then doesn't also toggle the favorite.
+    @State private var favoriteHeld = false
 
     private enum Route: Hashable {
         case stops, tripPlanner
@@ -67,14 +71,30 @@ struct DeparturesView: View {
                 Spacer()
                 if stop.id > 0 {
                     Button {
+                        if favoriteHeld {
+                            favoriteHeld = false
+                            return
+                        }
                         stopsList.toggleFavorite(stop.id)
                         favoriteTaps += 1
                     } label: {
                         Image(systemName: isFavorite ? "star.fill" : "star")
                             .foregroundStyle(isFavorite ? .yellow : .primary)
                     }
+                    .simultaneousGesture(
+                        LongPressGesture()
+                            // Each press starts clear, in case a hold's release didn't reach the button.
+                            .onChanged { _ in favoriteHeld = false }
+                            .onEnded { _ in
+                                favoriteHeld = true
+                                openFirstFavorite()
+                            }
+                    )
                     .accessibilityLabel(isFavorite ? "Remove from Favorites" : "Add to Favorites")
+                    .accessibilityHint("Hold to open your first favorite stop.")
+                    .accessibilityAction(named: "Open First Favorite", openFirstFavorite)
                     .sensoryFeedback(.success, trigger: favoriteTaps)
+                    .sensoryFeedback(.selection, trigger: favoriteOpens)
                 }
             }
         }
@@ -84,6 +104,15 @@ struct DeparturesView: View {
             case .tripPlanner: TripPlannerView()
             }
         }
+    }
+
+    /// The board of the first favorite stop, as the stops list orders them.
+    private func openFirstFavorite() {
+        guard let id = stopsList.favoriteStopIds.first(where: { GlobalController.getStopById($0) != nil }) else {
+            return
+        }
+        virtualTable.changeStop(id)
+        favoriteOpens += 1
     }
 
     @ViewBuilder
