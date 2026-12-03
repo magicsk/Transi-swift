@@ -24,6 +24,7 @@ struct SettingsView: View {
     @AppStorage(Stored.offlineTimetables) var offlineTimetables = false
     @AppStorage(Stored.tripMaxWalkDuration) var tripMaxWalkDuration = 15
     @AppStorage(Stored.tripMaxTransfers) var tripMaxTransfers = 3
+    @AppStorage(Stored.tripMinChangeDuration) var tripMinChangeDuration = 1
     @AppStorage(Stored.tripSaveDuration) var tripSaveDuration = -1
     @AppStorage(Stored.offlineTripPlanner) var offlineTripPlanner = false
     @AppStorage(Stored.timetableAllowCellularUpdates) var allowCellularDatabaseUpdates = false
@@ -180,6 +181,7 @@ struct SettingsView: View {
         Section("Trip planner") {
             Stepper("Max walking: \(tripMaxWalkDuration) min", value: $tripMaxWalkDuration, in: 0...60)
             Stepper("Max transfers: \(tripMaxTransfers)", value: $tripMaxTransfers, in: 0...10)
+            Stepper("Min time to change: \(tripMinChangeDuration) min", value: $tripMinChangeDuration, in: 0...15)
             Picker("Save searched trip", selection: $tripSaveDuration) {
                 Text("Until app restart").tag(0)
                 Text("For 1 hour").tag(1)

@@ -33,6 +33,7 @@ class OfflineRoutingEngine {
         arrivalDeparture: ArrivalDeparture,
         maxTransfers: Int,
         maxWalkDuration: Int,
+        minChangeDuration: Int = 1,
         imhdStops: [Stop],
         arrivingAfter: Date? = nil
     ) -> [Journey] {
@@ -53,7 +54,8 @@ class OfflineRoutingEngine {
                 window: window,
                 arrivalDeparture: arrivalDeparture,
                 maxTransfers: maxTransfers,
-                maxWalkDuration: maxWalkDuration
+                maxWalkDuration: maxWalkDuration,
+                minChangeDuration: minChangeDuration
             )
             if candidates.count >= Self.minimumWindowJourneyCount || window >= Self.maxSearchWindowSeconds { break }
             window *= 2
@@ -84,7 +86,8 @@ class OfflineRoutingEngine {
         window: Int,
         arrivalDeparture: ArrivalDeparture,
         maxTransfers: Int,
-        maxWalkDuration: Int
+        maxWalkDuration: Int,
+        minChangeDuration: Int
     ) -> [OfflineJourneyCandidate] {
         let dayStart = Self.bratislavaCalendar.startOfDay(for: date)
         let serviceDayStart = OfflineRoutingContext.serviceDayStart(for: dayStart)
@@ -107,7 +110,10 @@ class OfflineRoutingEngine {
             let shift = Int(serviceDayStart.timeIntervalSince(OfflineRoutingContext.serviceDayStart(for: serviceDate)))
             if dayOffset == -1 && departures.lowerBound >= Self.earlyMorningSearchThresholdSeconds { continue }
             if dayOffset == 1 && departures.upperBound < -shift { continue }
-            let router = OfflineTimetableRouter(context: routingContext(date: serviceDate, maxWalkDuration: maxWalkDuration))
+            let router = OfflineTimetableRouter(
+                context: routingContext(date: serviceDate, maxWalkDuration: maxWalkDuration),
+                minChangeSeconds: minChangeDuration * 60
+            )
             candidates += router.route(
                 originStopIds: fromStopIds,
                 destinationStopIds: toStopIds,

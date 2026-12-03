@@ -17,6 +17,7 @@ struct Stored {
     static let tripSaveDuration = "trip_save_duration"
     static let tripMaxWalkDuration = "trip_max_walk_duration"
     static let tripMaxTransfers = "trip_max_transfers"
+    static let tripMinChangeDuration = "trip_min_change_duration"
     static let displaySocketStatus = "display_socket_status"
     static let displayClockOnTable = "display_table_clock"
     static let liveActivitiesSounds = "live_activities_sounds"

@@ -927,6 +927,7 @@ class TimetableDatabase: ObservableObject {
     func queryOfflineTrip(fromName: String, toName: String, date: Date, arrivalDeparture: ArrivalDeparture, maxTransfers: Int = 1, maxWalkDuration: Int = 15, arrivingAfter: Date? = nil, completion: @escaping ([Journey]) -> Void) {
         // Callers are on the main thread, which owns the published stops list; snapshot it before going off main.
         let imhdStops = GlobalController.stopsListProvider.stops
+        let minChangeDuration = UserDefaults.standard.integer(forKey: Stored.tripMinChangeDuration)
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self = self, let scheduleDb = self.scheduleDb, let baseDb = self.baseDb else {
                 DispatchQueue.main.async { completion([]) }
@@ -941,6 +942,7 @@ class TimetableDatabase: ObservableObject {
                 arrivalDeparture: arrivalDeparture,
                 maxTransfers: maxTransfers,
                 maxWalkDuration: maxWalkDuration,
+                minChangeDuration: minChangeDuration,
                 imhdStops: imhdStops,
                 arrivingAfter: arrivingAfter
             )

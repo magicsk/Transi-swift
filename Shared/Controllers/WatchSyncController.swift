@@ -12,6 +12,10 @@ import WatchConnectivity
 /// latest one is delivered. Favorites go both ways and the more recently changed list wins; the default stop, the
 /// trip settings and the recent trip searches go from the iPhone to the watch.
 final class WatchSyncController: NSObject, WCSessionDelegate {
+    private static let syncedSettings = [
+        Stored.defaultStopId, Stored.tripMaxTransfers, Stored.tripMaxWalkDuration, Stored.tripMinChangeDuration,
+    ]
+
     func activate() {
         guard WCSession.isSupported() else { return }
         WCSession.default.delegate = self
@@ -31,7 +35,7 @@ final class WatchSyncController: NSObject, WCSessionDelegate {
             Stored.favoriteStopIdsUpdatedAt: defaults.double(forKey: Stored.favoriteStopIdsUpdatedAt),
         ]
         #if os(iOS)
-        for key in [Stored.defaultStopId, Stored.tripMaxTransfers, Stored.tripMaxWalkDuration] {
+        for key in Self.syncedSettings {
             context[key] = defaults.integer(forKey: key)
         }
         // From the defaults, which the planner may not have loaded yet at launch, and without their cached results,
@@ -84,7 +88,7 @@ final class WatchSyncController: NSObject, WCSessionDelegate {
         }
         #if os(watchOS)
         let previousDefaultStopId = defaults.integer(forKey: Stored.defaultStopId)
-        for key in [Stored.defaultStopId, Stored.tripMaxTransfers, Stored.tripMaxWalkDuration] {
+        for key in Self.syncedSettings {
             if let value = context[key] as? Int { defaults.set(value, forKey: key) }
         }
         // A default stop arriving after the board picked one on its own (first launch) takes over, as it would at

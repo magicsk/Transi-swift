@@ -6,13 +6,13 @@ import Foundation
 /// earlier improves. Round k holds the earliest arrival at each stop with at most k rides; the
 /// result is the Pareto set over later departure, earlier arrival and fewer rides.
 final class OfflineTimetableRouter {
-    /// Minimum time to change vehicles at the same stop. Changes between stops walk at least a minute.
-    static let transferBufferSeconds: Int32 = 30
-
     private let context: OfflineRoutingContext
+    /// Time to spare at every change, after the walk when there is one.
+    private let minChangeSeconds: Int32
 
-    init(context: OfflineRoutingContext) {
+    init(context: OfflineRoutingContext, minChangeSeconds: Int) {
         self.context = context
+        self.minChangeSeconds = Int32(clamping: minChangeSeconds)
     }
 
     /// Journeys from the stops named like the origin to those named like the destination that
@@ -34,6 +34,7 @@ final class OfflineTimetableRouter {
             origins: origins,
             destinations: destinations,
             rounds: max(0, maxTransfers) + 1,
+            minChangeSeconds: minChangeSeconds,
             latestArrival: latestArrival.map { Int32(clamping: $0) } ?? Search.unreached - 1
         )
         var candidates = [OfflineJourneyCandidate]()
@@ -225,6 +226,7 @@ private final class Search {
     private let origins: [Endpoint]
     private let destinations: [Endpoint]
     private let rounds: Int
+    private let minChangeSeconds: Int32
     private let stopCount: Int
     /// Arrivals at the named destination must be earlier than this.
     private let arrivalBound: Int32
@@ -247,11 +249,15 @@ private final class Search {
     /// Earliest marked position per route, -1 when the route is not queued.
     private var routeStart: [Int32]
 
-    init(context: OfflineRoutingContext, origins: [Endpoint], destinations: [Endpoint], rounds: Int, latestArrival: Int32) {
+    init(
+        context: OfflineRoutingContext, origins: [Endpoint], destinations: [Endpoint], rounds: Int,
+        minChangeSeconds: Int32, latestArrival: Int32
+    ) {
         self.context = context
         self.origins = origins
         self.destinations = destinations
         self.rounds = rounds
+        self.minChangeSeconds = minChangeSeconds
         stopCount = context.stops.count
         arrivalBound = latestArrival + 1
         originWalk = Dictionary(uniqueKeysWithValues: origins.map { ($0.stop, $0) })
@@ -411,13 +417,11 @@ private final class Search {
         return label[round * stopCount + Int(stop)]
     }
 
-    /// When a rider at the stop can board: arriving by ride needs the transfer buffer.
+    /// When a rider at the stop can board: after the time to change, unless they start there.
     private func readyTime(_ round: Int, _ stop: Int32) -> Int32 {
         let time = arrival[round * stopCount + Int(stop)]
-        if case .ride = source(round, stop) {
-            return time + OfflineTimetableRouter.transferBufferSeconds
-        }
-        return time
+        if case .origin = source(round, stop) { return time }
+        return time + minChangeSeconds
     }
 
     /// The earliest arrival at the named destination in this round: a ride to a destination stop

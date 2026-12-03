@@ -320,6 +320,9 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
             URLQueryItem(name: "mode", value: arrivalDeparture.rawValue),
             URLQueryItem(name: "max_transfers", value: String(maxTransfers)),
             URLQueryItem(name: "max_walk", value: String(maxWalkDuration)),
+            URLQueryItem(
+                name: "min_change", value: String(UserDefaults.standard.integer(forKey: Stored.tripMinChangeDuration))
+            ),
         ] + (arrivingAfter.map { [URLQueryItem(name: "arriving_after", value: $0.formatted(.iso8601))] } ?? [])
             + (append ? [URLQueryItem(name: "continuing", value: "true")] : [])
         // URLComponents leaves "+" alone, which servers read as a space.
@@ -572,6 +575,14 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
         }
     }
 
+    /// Without the journeys with less time to change than the setting, which the online planners don't know; all of them
+    /// when none has enough.
+    private static func withTimeToChange(_ journeys: [Journey]) -> [Journey] {
+        let minimum = UserDefaults.standard.integer(forKey: Stored.tripMinChangeDuration)
+        let enough = journeys.filter { $0.transferBuffers().values.allSatisfy { $0.minutes >= minimum } }
+        return enough.isEmpty ? journeys : enough
+    }
+
     private func handleFetchResults(
         rResult: RApiTrip?, iResult: IApiTripResponse?, source: FetchSource,
         from: Stop, to: Stop, generation: Int, stops: [Stop], ends: TripEnds
@@ -579,7 +590,9 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
         let rJourneys = rResult?.journey ?? []
         let iJourneys = iResult?.journeys ?? []
         let mappedIJourneys = mapIApiToJourneys(iJourneys, stops: stops)
-        let newUnifiedJourneys = (mapRApiToJourneys(rJourneys) + mappedIJourneys).map(ends.addingWalks)
+        // Each planner's on its own: the next page of one loads when its last journey shows.
+        let newUnifiedJourneys = [mapRApiToJourneys(rJourneys), mappedIJourneys]
+            .flatMap(Self.withTimeToChange).map(ends.addingWalks)
 
         DispatchQueue.main.async {
             guard self.isCurrentSearch(generation) else { return }
@@ -675,10 +688,10 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
         // fetchRApiPost may wait for the session token, so start it off the main thread.
         DispatchQueue.global(qos: .userInitiated).async {
             self.performFetches(requestBody: params?.requestBody, iApiUrl: params?.iApiUrl) { rResult, iResult in
-                let journeys = soonestFirst(
+                let journeys = soonestFirst(Self.withTimeToChange(
                     self.mapRApiToJourneys(rResult?.journey ?? [])
                         + self.mapIApiToJourneys(iResult?.journeys ?? [], stops: stops)
-                )
+                ))
                 DispatchQueue.main.async { finish(journeys) }
             }
         }

@@ -168,6 +168,7 @@ struct GlobalController {
         UserDefaults.standard.register(defaults: [
             Stored.tripSaveDuration: -1,
             Stored.tripMaxTransfers: 3,
+            Stored.tripMinChangeDuration: 1,
             Stored.tripMaxWalkDuration: 15,
             Stored.liveActivitiesSounds: true,
             Stored.offlineTimetables: false,
