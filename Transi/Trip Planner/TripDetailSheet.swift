@@ -7,7 +7,7 @@
 
 import SwiftUI
 
-/// The summary (summary detent), steps (medium detent) and every stop (large detent) of the journey on the map.
+/// The summary (summary detent) and the steps, with every stop, of the journey on the map.
 struct TripDetailSheet: View {
     @ObservedObject var model: TripDetailModel
     @StateObject private var tripLiveActivity = GlobalController.tripLiveActivity
@@ -77,13 +77,9 @@ struct TripDetailSheet: View {
                 }
                 Section("Steps") {
                     ForEach(steps, id: \.self) { step in
-                        stepRow(step, parts: parts, buffers: buffers)
-                            .modifier(CurrentStep(isCurrent: step == currentStep))
-                    }
-                }
-                Section("Stops") {
-                    ForEach(steps, id: \.self) { step in
-                        timelineRows(step, parts: parts, buffers: buffers, isLast: step == steps.last)
+                        let isCurrent = step == currentStep
+                        stepRows(step, parts: parts, buffers: buffers, isLast: step == steps.last, isCurrent: isCurrent)
+                            .listRowBackground(Color.accentColor.opacity(isCurrent ? 0.15 : 0).background(cardBackground))
                     }
                 }
             }
@@ -108,103 +104,10 @@ struct TripDetailSheet: View {
     // MARK: Steps
 
     @ViewBuilder
-    private func stepRow(_ step: JourneyStep, parts: [Part], buffers: [Int: TransferBuffer]) -> some View {
-        switch step {
-        case .ride(let index):
-            let part = parts[index]
-            let delay = model.delaySeconds(index)
-            Button {
-                model.focus(.part(index))
-            } label: {
-                stepLayout {
-                    LineText(part.routeShortName ?? "?", badgeSize)
-                        .frame(minWidth: iconWidth)
-                    VStack(alignment: .leading, spacing: 3) {
-                        besideOrStacked(HStackLayout(alignment: .firstTextBaseline)) {
-                            Text(part.tripHeadsign ?? "").font(.headline)
-                                .fixedSize(horizontal: false, vertical: true)
-                            if !dynamicTypeSize.isAccessibilitySize {
-                                Spacer(minLength: 4)
-                            }
-                            DelayText(seconds: delay)
-                        }
-                        (stopText(part.startStopName, part.startStopCode) + Text(verbatim: " → ")
-                            + stopText(part.endStopName, part.endStopCode))
-                            .font(.subheadline)
-                        (Text("\(timeText(part.startDeparture, delaySeconds: delay)) – \(timeText(part.endArrival, delaySeconds: delay))")
-                            + stopCountText(part))
-                            .font(.subheadline)
-                            .foregroundColor(.secondary)
-                    }
-                }
-                .padding(.vertical, 4)
-            }
-            .foregroundColor(.primary)
-            .accessibilityLabel(rideLabel(part, delaySeconds: delay))
-            .accessibilityHint("Shows this leg on the map")
-        case .walk(let walks, let to):
-            if let first = walks.first, let last = walks.last {
-                Button {
-                    model.focus(to.map { .change(to: $0) } ?? .part(first))
-                } label: {
-                    changeRow(
-                        icon: "figure.walk",
-                        title: walkText(
-                            walks.reduce(0) { $0 + parts[$1].minutes }, from: parts[first], to: parts[last],
-                            ride: to.map { parts[$0] }
-                        ),
-                        buffer: to.flatMap { buffers[$0] }
-                    )
-                }
-                .foregroundColor(.primary)
-                .accessibilityHint("Shows this walk on the map")
-            }
-        case .change(let to):
-            Button {
-                model.focus(.change(to: to))
-            } label: {
-                changeRow(icon: "arrow.triangle.swap", title: changeText(parts[to]), buffer: buffers[to])
-            }
-            .foregroundColor(.primary)
-            .accessibilityHint("Shows this change on the map")
-        }
-    }
-
-    /// Side by side, or stacked at accessibility text sizes so the text keeps the full width.
-    private var stepLayout: AnyLayout {
-        dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-            : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
-    }
-
-    private var iconWidth: CGFloat? {
-        dynamicTypeSize.isAccessibilitySize ? nil : badgeSize * 2.6
-    }
-
-    private func changeRow(icon: String, title: Text, buffer: TransferBuffer?) -> some View {
-        stepLayout {
-            Image(systemName: icon)
-                .font(.title3)
-                .foregroundColor(.accentColor)
-                .frame(minWidth: iconWidth)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
-                title
-                if let buffer {
-                    BufferText(buffer: buffer)
-                }
-            }
-            .accessibilityElement(children: .combine)
-        }
-        .padding(.vertical, 4)
-    }
-
-    // MARK: Stops
-
-    @ViewBuilder
-    private func timelineRows(
-        _ step: JourneyStep, parts: [Part], buffers: [Int: TransferBuffer], isLast: Bool
+    private func stepRows(
+        _ step: JourneyStep, parts: [Part], buffers: [Int: TransferBuffer], isLast: Bool, isCurrent: Bool
     ) -> some View {
+        let currentValue = isCurrent ? Text("Current step") : Text(verbatim: "")
         switch step {
         case .ride(let index):
             let part = parts[index]
@@ -218,7 +121,7 @@ struct TripDetailSheet: View {
             let isExpanded = expanded.contains(index)
             let delay = model.delaySeconds(index)
 
-            tappable(board.gps) {
+            tappable(.part(index), hint: Text("Shows this leg on the map")) {
                 TimelineRow(time: board.time, delaySeconds: delay, bottom: color, node: .stop(color)) {
                     VStack(alignment: .leading, spacing: 4) {
                         stopText(board.name, board.platform).font(.body.weight(.semibold))
@@ -235,6 +138,7 @@ struct TripDetailSheet: View {
                 Text("Board line \(line) to \(part.tripHeadsign ?? "") at \(spokenTime(board.time, delaySeconds: delay)) from \(board.name)")
                     + platformSpoken(board.platform) + delaySpoken(delay)
             )
+            .accessibilityValue(currentValue)
 
             switch model.stopsState[index] {
             case .loading:
@@ -286,7 +190,7 @@ struct TripDetailSheet: View {
                     if let change = zoneChanges.first(where: { $0.index == offset + 1 }) {
                         zoneRow(change, color: color)
                     }
-                    tappable(stop.gps) {
+                    tappable(stop.gps.map(MapFocus.stop)) {
                         TimelineRow(
                             time: stop.time, delaySeconds: delay, top: color, bottom: color, node: .middle(color)
                         ) {
@@ -302,7 +206,7 @@ struct TripDetailSheet: View {
                 }
             }
 
-            tappable(alight.gps) {
+            tappable(alight.gps.map(MapFocus.stop)) {
                 TimelineRow(time: alight.time, delaySeconds: delay, top: color, node: .stop(color)) {
                     VStack(alignment: .leading, spacing: 4) {
                         stopText(alight.name, alight.platform).font(.body.weight(.semibold))
@@ -317,25 +221,26 @@ struct TripDetailSheet: View {
             )
         case .walk(let walks, let to):
             if let first = walks.first, let last = walks.last {
-                TimelineRow(time: nil, node: .walk) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        walkText(
-                            walks.reduce(0) { $0 + parts[$1].minutes }, from: parts[first], to: parts[last],
-                            ride: to.map { parts[$0] }
-                        )
-                        if let buffer = to.flatMap({ buffers[$0] }) {
-                            BufferText(buffer: buffer)
+                tappable(to.map { .change(to: $0) } ?? .part(first), hint: Text("Shows this walk on the map")) {
+                    TimelineRow(time: nil, node: .walk) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            walkText(
+                                walks.reduce(0) { $0 + parts[$1].minutes }, from: parts[first], to: parts[last],
+                                ride: to.map { parts[$0] }
+                            )
+                            if let buffer = to.flatMap({ buffers[$0] }) {
+                                BufferText(buffer: buffer)
+                            }
                         }
+                        .font(.subheadline)
                     }
-                    .font(.subheadline)
-                    .accessibilityElement(children: .combine)
                 }
-                .timelineRow()
+                .accessibilityValue(currentValue)
                 if to == nil {
                     let end = parts[last]
                     // As on the Live Activity, the walk ends as late as the last vehicle.
                     let delay = parts.lastIndex { $0.routeType != 64 }.flatMap(model.delaySeconds)
-                    tappable(end.endStopGps) {
+                    tappable(end.endStopGps.map(MapFocus.stop)) {
                         TimelineRow(time: end.endArrival, delaySeconds: delay, top: nil, node: .stop(.systemGray)) {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(end.endStopName ?? "").font(.body.weight(.semibold))
@@ -349,17 +254,19 @@ struct TripDetailSheet: View {
                 }
             }
         case .change(let to):
-            TimelineRow(time: nil, node: .walk) {
-                VStack(alignment: .leading, spacing: 3) {
-                    changeText(parts[to])
-                    if let buffer = buffers[to] {
-                        BufferText(buffer: buffer)
+            tappable(.change(to: to), hint: Text("Shows this change on the map")) {
+                TimelineRow(time: nil, node: .walk) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        // The rows around it name the stop.
+                        Text("Change")
+                        if let buffer = buffers[to] {
+                            BufferText(buffer: buffer)
+                        }
                     }
+                    .font(.subheadline)
                 }
-                .font(.subheadline)
-                .accessibilityElement(children: .combine)
             }
-            .timelineRow()
+            .accessibilityValue(currentValue)
         }
     }
 
@@ -386,19 +293,21 @@ struct TripDetailSheet: View {
         .timelineRow()
     }
 
-    /// A row that centres the map on the stop, when its position is known. Either way it is one
+    /// A row that shows `focus` on the map; nil for a stop whose position is unknown. Either way it is one
     /// accessibility element, so the caller's label is read once.
     @ViewBuilder
-    private func tappable<Row: View>(_ gps: StopGps?, @ViewBuilder row: () -> Row) -> some View {
-        if let gps {
+    private func tappable<Row: View>(
+        _ focus: MapFocus?, hint: Text = Text("Shows this stop on the map"), @ViewBuilder row: () -> Row
+    ) -> some View {
+        if let focus {
             Button {
-                model.focus(.stop(gps))
+                model.focus(focus)
             } label: {
                 row()
             }
             .foregroundColor(.primary)
             .timelineRow()
-            .accessibilityHint("Shows this stop on the map")
+            .accessibilityHint(hint)
         } else {
             row()
                 .accessibilityElement(children: .combine)
@@ -421,11 +330,6 @@ struct TripDetailSheet: View {
 
     // MARK: Text
 
-    private func stopCountText(_ part: Part) -> Text {
-        guard let count = part.stops.map({ $0.count - 2 }), count > 0 else { return Text(verbatim: "") }
-        return Text(" · ^[\(count) stop](inflect: true)")
-    }
-
     private func walkText(_ minutes: Int, from first: Part, to last: Part, ride: Part?) -> Text {
         let name = ride?.startStopName ?? last.endStopName ?? ""
         let platform = (ride?.startStopCode ?? last.endStopCode).nonEmpty
@@ -433,21 +337,6 @@ struct TripDetailSheet: View {
             return Text("Walk \(minutes) min to platform \(platform)")
         }
         return Text("Walk \(minutes) min to \(name)") + platformText(platform)
-    }
-
-    private func changeText(_ ride: Part) -> Text {
-        Text("Change at \(ride.startStopName ?? "")") + platformText(ride.startStopCode)
-    }
-
-    private func rideLabel(_ part: Part, delaySeconds: Int?) -> Text {
-        var label = Text("Line \(part.routeShortName ?? "") to \(part.tripHeadsign ?? ""), departs \(spokenTime(part.startDeparture, delaySeconds: delaySeconds)) from \(part.startStopName ?? "")")
-            + platformSpoken(part.startStopCode)
-            + Text(", arrives \(spokenTime(part.endArrival, delaySeconds: delaySeconds)) at \(part.endStopName ?? "")")
-            + platformSpoken(part.endStopCode)
-        if let count = part.stops.map({ $0.count - 2 }), count > 0 {
-            label = label + Text(", ^[\(count) stop](inflect: true)")
-        }
-        return label + delaySpoken(delaySeconds)
     }
 }
 
@@ -963,7 +852,6 @@ private extension View {
     func timelineRow() -> some View {
         listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 16))
             .listRowSeparator(.hidden)
-            .listRowBackground(cardBackground)
     }
 }
 
@@ -1010,22 +898,6 @@ private struct BufferText: View {
             Text("\(buffer.minutes) min to spare")
                 .font(.subheadline)
                 .foregroundColor(.secondary)
-        }
-    }
-}
-
-/// Tints the step the followed trip is at.
-private struct CurrentStep: ViewModifier {
-    let isCurrent: Bool
-
-    func body(content: Content) -> some View {
-        if isCurrent {
-            content
-                .listRowBackground(Color.accentColor.opacity(0.15).background(cardBackground))
-                .accessibilityValue(Text("Current step"))
-        } else {
-            content
-                .listRowBackground(cardBackground)
         }
     }
 }

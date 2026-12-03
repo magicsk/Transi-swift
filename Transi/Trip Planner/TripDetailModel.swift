@@ -8,7 +8,7 @@
 import Combine
 import Foundation
 
-/// One row of the journey detail's step list.
+/// One step of the journey detail's list.
 enum JourneyStep: Hashable {
     /// A transit leg, by part index.
     case ride(Int)
