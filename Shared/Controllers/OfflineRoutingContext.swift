@@ -269,7 +269,7 @@ struct OfflineRoutingContext {
         TimeZone(identifier: "Europe/Bratislava")!
     }
 
-    private static func gtfsDateString(for date: Date) -> String {
+    static func gtfsDateString(for date: Date) -> String {
         let formatter = DateFormatter()
         formatter.calendar = bratislavaCalendar()
         formatter.timeZone = bratislavaTimeZone()

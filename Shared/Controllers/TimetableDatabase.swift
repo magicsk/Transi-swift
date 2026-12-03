@@ -31,6 +31,9 @@ class TimetableDatabase: ObservableObject {
     // ponytail: sticky until relaunch; retry our server on a timer if outages turn out short.
     var serverTimetablesFailed = false
 
+    /// The last day (yyyyMMdd) the trains feed runs; nil when there are no trains. Main thread only.
+    private var lastTrainsDay: String?
+
     private var baseDb: SQLiteDatabase?
     private var scheduleDb: SQLiteDatabase?
     private let dbDir: URL
@@ -70,6 +73,12 @@ class TimetableDatabase: ObservableObject {
             let stored = "\(defaults.string(forKey: Stored.timetableBaseDbSha) ?? ""):\(defaults.string(forKey: Stored.timetableScheduleDbSha) ?? "")"
             return $0 == stored
         } ?? true
+    }
+
+    /// Whether the local timetables still have trains on that Bratislava day: the operator publishes each year's only
+    /// around its start. True without any trains, which are then never missing.
+    func coversTrains(on date: Date) -> Bool {
+        lastTrainsDay.map { OfflineRoutingContext.gtfsDateString(for: date) <= $0 } ?? true
     }
 
     private var allowsCellularDatabaseUpdates: Bool {
@@ -124,7 +133,10 @@ class TimetableDatabase: ObservableObject {
             return false
         }
 
+        let lastTrainsDay = scheduleDb?.query("SELECT MAX(end_date) AS day FROM calendar WHERE feed = 'trains'")
+            .first?["day"] as? String
         DispatchQueue.main.async {
+            self.lastTrainsDay = lastTrainsDay
             self.isReady = true
             self.downloadState = .ready
         }

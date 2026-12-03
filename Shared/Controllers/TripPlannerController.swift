@@ -154,10 +154,11 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
         let generation = generation(for: source)
 
         if source == .initial {
-            // The local engine when it's on and has the newest timetables, else our server (which falls back to the
-            // local engine or the online APIs when it fails).
+            // The local engine when it's on and has the newest timetables, with trains for the day, else our server
+            // (which falls back to the local engine or the online APIs when it fails).
             let database = GlobalController.timetableDatabase
-            let useLocal = UserDefaults.standard.bool(forKey: Stored.offlineTripPlanner) && database.isReady && database.isLatest
+            let useLocal = UserDefaults.standard.bool(forKey: Stored.offlineTripPlanner) && database.isReady
+                && database.isLatest && database.coversTrains(on: arrivalDepartureDate)
             fetchOfflineTrip(from: selectedFrom, to: selectedTo, generation: generation, onServer: !useLocal)
             return
         }
@@ -196,6 +197,8 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
                     rResult: rResult,
                     iResult: iResult,
                     source: source,
+                    from: selectedFrom,
+                    to: selectedTo,
                     generation: generation,
                     stops: stops
                 )
@@ -310,11 +313,19 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
             case .failure where append:
                 self.loadingMore = false
             default:
-                // Our server is down, broken, or found nothing (a stop it can't resolve, a date past its timetables):
-                // the local engine when it has timetables, else the online APIs.
-                if GlobalController.timetableDatabase.isReady {
+                // A server that answered but can't plan the trip (a stop it can't resolve, a date past its timetables,
+                // an error reply, which doesn't decode) has the same timetables as the local engine, so the online APIs
+                // go first. One that wasn't reached: the local engine when it has timetables, else the online APIs.
+                var serverAnswered = true
+                if case let .failure(error) = result { serverAnswered = error is DecodingError }
+                let localReady = GlobalController.timetableDatabase.isReady
+                if localReady && !serverAnswered {
                     self.fetchOfflineTrip(from: from, to: to, generation: generation)
-                } else if !self.fetchOnlineTrip(source: .initial, from: from, to: to, generation: generation) {
+                } else if self.fetchOnlineTrip(source: .initial, from: from, to: to, generation: generation) {
+                    break // Falls back to the local engine itself when it finds nothing.
+                } else if localReady {
+                    self.fetchOfflineTrip(from: from, to: to, generation: generation)
+                } else {
                     self.loading = false
                     self.error = .noJourneys
                 }
@@ -541,7 +552,7 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
 
     private func handleFetchResults(
         rResult: RApiTrip?, iResult: IApiTripResponse?, source: FetchSource,
-        generation: Int, stops: [Stop]
+        from: Stop, to: Stop, generation: Int, stops: [Stop]
     ) {
         let rJourneys = rResult?.journey ?? []
         let iJourneys = iResult?.journeys ?? []
@@ -563,6 +574,12 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
                 }
             } else if let last = mappedIJourneys.last?.parts?.first?.startDeparture {
                 self.nextIApiSearchDate = last.addingTimeInterval(60)
+            }
+
+            if source == .initial && newUnifiedJourneys.isEmpty && GlobalController.timetableDatabase.isReady {
+                // The local engine never goes back online, so this ends there.
+                self.fetchOfflineTrip(from: from, to: to, generation: generation)
+                return
             }
 
             self.loading = false
@@ -596,8 +613,8 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
     }
 
     /// Journeys from `from` to `to` leaving around `date`, soonest first, for the followed trip's other connections.
-    /// Leaves the planner's own search alone. Online (R-API and I-API) unless the offline planner is on and ready;
-    /// falls back to the offline timetables when the online search finds nothing and they are ready.
+    /// Leaves the planner's own search alone. Online (R-API and I-API) unless the offline planner is on, ready and has
+    /// trains for the day; falls back to the offline timetables when the online search finds nothing and they are ready.
     /// Call on the main thread; completes on it, with no journeys when nothing was found.
     func searchJourneys(from: Stop, to: Stop, at date: Date, completion: @escaping ([Journey]) -> Void) {
         let database = GlobalController.timetableDatabase
@@ -619,7 +636,8 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
             if journeys.isEmpty && database.isReady { searchOffline() } else { completion(journeys) }
         }
 
-        if UserDefaults.standard.bool(forKey: Stored.offlineTripPlanner) && database.isReady {
+        if UserDefaults.standard.bool(forKey: Stored.offlineTripPlanner) && database.isReady
+            && database.coversTrains(on: date) {
             searchOffline()
             return
         }
