@@ -33,8 +33,9 @@ struct TripPlannerWalkListItem: View {
 
     /// "3 min to Záluhy", shown in the row and read in the journey's VoiceOver label.
     static func text(for part: Part) -> String {
-        let sameStop = part.startStopName == part.endStopName
-        return "\(walkingMinutes(part)) min to \(sameStop ? "platform \(part.endStopCode ?? "X")" : part.endStopName ?? "Error")"
+        // A place can be named like the stop the walk to it starts at; only a stop has platforms.
+        let platform = part.startStopName == part.endStopName ? part.endStopCode.nonEmpty : nil
+        return "\(walkingMinutes(part)) min to \(platform.map { "platform \($0)" } ?? part.endStopName ?? "Error")"
     }
 
     private static func walkingMinutes(_ part: Part) -> Int {

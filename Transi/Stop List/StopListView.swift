@@ -7,8 +7,71 @@
 
 import Combine
 import Fuse
+import MapKit
 import SwiftUI
 import SwiftUIIntrospect
+
+/// Addresses and places in the area the planner covers, from MapKit. None without a connection.
+private final class PlaceSearch: NSObject, ObservableObject, MKLocalSearchCompleterDelegate {
+    /// IDS BK's stops. Under a degree each way, which keeps the ids of places apart.
+    private static let region = MKCoordinateRegion(
+        center: CLLocationCoordinate2D(latitude: 48.34, longitude: 17.28),
+        span: MKCoordinateSpan(latitudeDelta: 0.8, longitudeDelta: 0.98)
+    )
+
+    @Published private(set) var results = [MKLocalSearchCompletion]()
+    private var search: MKLocalSearch?
+    private lazy var completer: MKLocalSearchCompleter = {
+        let completer = MKLocalSearchCompleter()
+        completer.delegate = self
+        completer.region = Self.region
+        if #available(iOS 18.0, *) { completer.regionPriority = .required }
+        completer.resultTypes = [.address, .pointOfInterest]
+        // The stops are listed already.
+        completer.pointOfInterestFilter = MKPointOfInterestFilter(excluding: [.publicTransport])
+        return completer
+    }()
+
+    func find(_ text: String) {
+        guard text != completer.queryFragment else { return }
+        // A place still being looked up was for the text before.
+        search?.cancel()
+        search = nil
+        if text.isEmpty { results = [] }
+        completer.queryFragment = text
+    }
+
+    /// Calls `completion` with the place's position. A place without one, or outside the region, leaves the results.
+    func resolve(_ result: MKLocalSearchCompletion, completion: @escaping (Stop) -> Void) {
+        search?.cancel()
+        let search = MKLocalSearch(request: MKLocalSearch.Request(completion: result))
+        self.search = search
+        search.start { [weak self] response, error in
+            // Another place was picked meanwhile.
+            guard let self, self.search === search else { return }
+            let region = Self.region
+            if let position = response?.mapItems.first?.placemark.coordinate,
+                abs(position.latitude - region.center.latitude) <= region.span.latitudeDelta / 2,
+                abs(position.longitude - region.center.longitude) <= region.span.longitudeDelta / 2
+            {
+                completion(.place(result.title, lat: position.latitude, lng: position.longitude))
+            } else {
+                self.results.removeAll { $0 == result }
+            }
+        }
+    }
+
+    func completerDidUpdateResults(_ completer: MKLocalSearchCompleter) {
+        // An answer to a text cleared since. MapKit lists some places more than once.
+        var seen = Set<[String]>()
+        results = completer.queryFragment.isEmpty
+            ? [] : completer.results.filter { seen.insert([$0.title, $0.subtitle]).inserted }
+    }
+
+    func completer(_: MKLocalSearchCompleter, didFailWithError _: Error) {
+        results = []
+    }
+}
 
 struct StopListView: View {
     @StateObject var stopsListProvider = GlobalController.stopsListProvider
@@ -17,7 +80,9 @@ struct StopListView: View {
     @Binding var stop: Stop
     @State var searchText = ""
     @State private var cachedFilteredStops: [Stop]? = nil
-    /// Only stops the trip planner can route between: not railway stations outside IDS BK.
+    @StateObject private var places = PlaceSearch()
+    /// For the trip planner: addresses and places too, but only stops it can route between, so not railway stations
+    /// outside IDS BK.
     let plannable: Bool
 
     let fuse = Fuse()
@@ -39,7 +104,13 @@ struct StopListView: View {
     }
 
     private var displayedItems: [Stop] {
-        if let cachedFilteredStops = cachedFilteredStops { return cachedFilteredStops }
+        if let cachedFilteredStops = cachedFilteredStops {
+            guard !places.results.isEmpty else { return cachedFilteredStops }
+            // An address loosely matches a hundred stops, which would bury the places below them.
+            return cachedFilteredStops.enumerated()
+                .filter { $0.offset < 5 || Self.matchesWell($0.element) }
+                .map(\.element)
+        }
         let favoriteIds = Set(stopsListProvider.favoriteStopIds)
         // Actual location (id -1) stays first, then favorites, keeping the provider's order.
         let pinned = stops.filter { $0.id < 0 || favoriteIds.contains($0.id) }
@@ -47,7 +118,12 @@ struct StopListView: View {
         return pinned + others
     }
 
+    private static func matchesWell(_ stop: Stop) -> Bool {
+        (stop.score ?? 0) < 0.35
+    }
+
     private func performSearch(_ text: String) {
+        if plannable { places.find(text) }
         guard !text.isEmpty else {
             cachedFilteredStops = nil
             return
@@ -66,6 +142,37 @@ struct StopListView: View {
         })
     }
 
+    @ViewBuilder
+    private var placesSection: some View {
+        if !places.results.isEmpty {
+            Section("Addresses and places") {
+                ForEach(places.results, id: \.self, content: placeRow)
+            }
+        }
+    }
+
+    private func placeRow(_ place: MKLocalSearchCompletion) -> some View {
+        Button {
+            places.resolve(place) { stop in
+                // Not once the picker was closed without a pick.
+                guard isPresented else { return }
+                self.stop = stop
+                isPresented = false
+            }
+        } label: {
+            Label {
+                VStack(alignment: .leading) {
+                    Text(place.title).foregroundColor(.label)
+                    if !place.subtitle.isEmpty {
+                        Text(place.subtitle).font(.footnote).foregroundColor(.secondaryLabel)
+                    }
+                }
+            } icon: {
+                StopListIcon("place").accessibilityHidden(true)
+            }
+        }
+    }
+
     var body: some View {
         ZStack {
             Color.systemGroupedBackground.edgesIgnoringSafeArea(.all)
@@ -77,52 +184,58 @@ struct StopListView: View {
                         .padding(.bottom, -0.1)
                 }
                 ScrollViewReader { _ in
-                    List(displayedItems) { stop in
-                        let isFavorite = stopsListProvider.favoriteStopIds.contains(stop.id)
-                        Label {
-                            HStack {
-                                Text(stop.name ?? "Error")
-                                Spacer()
-                                if isFavorite {
-                                    Image(systemName: "star.fill")
-                                        .foregroundColor(.yellow)
-                                        .accessibilityLabel("Favorite")
-                                }
-                            }
-                        }
-                        icon: {
-                            StopListIcon(stop.type)
-                        }
-                        .contentShape(Rectangle())
-                        .accessibilityAddTraits(.isButton)
-                        .onTapGesture {
-                            if isPresented == true {
-                                self.stop = stop
-                                self.isPresented = false
-                            } else {
-                                // Picking a stop pins it, even the one already shown; "Actual location" follows again.
-                                GlobalController.virtualTable.switchLocationChanging(false)
-                                GlobalController.virtualTable.changeStop(stop.id)
-                                coordinator.parent.selectedIndex = 1
-                            }
-                        }
-                        .swipeActions {
-                            if stop.id > 0 {
-                                Button {
-                                    stopsListProvider.toggleFavorite(stop.id)
-                                } label: {
+                    List {
+                        let stops = displayedItems
+                        // Below stops that match, but above those that barely do, which would hide the place looked for.
+                        let placesFirst = !stops.contains { $0.id > 0 && Self.matchesWell($0) }
+                        if placesFirst { placesSection }
+                        ForEach(stops) { stop in
+                            let isFavorite = stopsListProvider.favoriteStopIds.contains(stop.id)
+                            Label {
+                                HStack {
+                                    Text(stop.name ?? "Error")
+                                    Spacer()
                                     if isFavorite {
-                                        Label("Remove Favorite", systemImage: "star.slash")
-                                            .labelStyle(.iconOnly)
-                                    } else {
-                                        Label("Favorite", systemImage: "star")
+                                        Image(systemName: "star.fill")
+                                            .foregroundColor(.yellow)
+                                            .accessibilityLabel("Favorite")
                                     }
                                 }
-                                .tint(isFavorite ? .red : .yellow)
+                            }
+                            icon: {
+                                StopListIcon(stop.type)
+                            }
+                            .contentShape(Rectangle())
+                            .accessibilityAddTraits(.isButton)
+                            .onTapGesture {
+                                if isPresented == true {
+                                    self.stop = stop
+                                    self.isPresented = false
+                                } else {
+                                    // Picking a stop pins it, even the one already shown; "Actual location" follows again.
+                                    GlobalController.virtualTable.switchLocationChanging(false)
+                                    GlobalController.virtualTable.changeStop(stop.id)
+                                    coordinator.parent.selectedIndex = 1
+                                }
+                            }
+                            .swipeActions {
+                                if stop.id > 0 {
+                                    Button {
+                                        stopsListProvider.toggleFavorite(stop.id)
+                                    } label: {
+                                        if isFavorite {
+                                            Label("Remove Favorite", systemImage: "star.slash")
+                                                .labelStyle(.iconOnly)
+                                        } else {
+                                            Label("Favorite", systemImage: "star")
+                                        }
+                                    }
+                                    .tint(isFavorite ? .red : .yellow)
+                                }
                             }
                         }
+                        if !placesFirst { placesSection }
                     }
-
                     .gesture(
                         DragGesture().onChanged { _ in
                             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)

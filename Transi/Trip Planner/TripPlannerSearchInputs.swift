@@ -92,6 +92,8 @@ struct TripPlannerSearchInputs: View {
             return CircleIcon("tram.fill", .white, .systemBlue)
         case "location":
             return CircleIcon("location.fill", .white, .systemBlue)
+        case "place":
+            return CircleIcon("mappin", .white, .systemPurple)
         default:
             return CircleIcon("circle.inset.filled", .white, .systemFill)
         }

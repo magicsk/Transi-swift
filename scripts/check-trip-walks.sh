@@ -12,9 +12,10 @@ controller="$transi_root/Shared/Controllers/TripPlannerController.swift"
 {
     printf '%s\n' 'import CoreLocation' 'import Foundation' \
         'enum OfflineRoutingEngine { static let searchWindowSeconds = 3600, maxSearchWindowSeconds = 8 * 3600 }' \
+        'enum Stored { static let tripMaxWalkDuration = "check.tripMaxWalkDuration" }' \
         'class TripPlannerController {' 'var arrivalDeparture = ArrivalDeparture.departure' \
-        'var nextOfflineSearchDate: Date?'
-    awk '/private func advanceOfflineSearchDate/,/^    }$/ { sub("private ", ""); print }' "$controller"
+        'var nextOfflineSearchDate: Date?' 'var searchRanAt = Date()'
+    awk '/private func (advanceOfflineSearchDate|offlineSearchDate)/,/^    }$/ { sub("private ", ""); print }' "$controller"
     printf '%s\n' '}'
     awk '/^struct TripEnds/,0' "$controller"
 } > "$transi_test_cache/planner.swift"
@@ -107,17 +108,20 @@ let addedLast = toHome.addingWalks(to: journey(3, toHome: true)).parts!
 assert(addedLast.count == 2 && addedLast[1].endStopName == "Home" && addedLast[1].endStopGps == home.gps
        && addedLast[1].startDeparture == addedLast[0].endArrival)
 
+UserDefaults.standard.register(defaults: [Stored.tripMaxWalkDuration: 15])
+
 /// Searches at `date` and loads `pages` more as the controller does, `restoring` the saved results before each.
 /// Returns the lines listed and where the planner's last page ended.
 func page(_ ends: TripEnds, _ mode: ArrivalDeparture, at date: Date, restoring: Bool) -> (lines: [Int], end: Date) {
     let controller = TripPlannerController()
     controller.arrivalDeparture = mode
+    controller.searchRanAt = date
     let timetable = (-60 ..< 200).map { journey($0, toHome: mode == .arrival) }
     func planner(_ range: Range<Date>) -> [Journey] {
         // Leaving in [lower, upper), or arriving in (lower, upper].
         timetable.filter { mode == .departure ? range.contains(leaves($0)) : range.contains(arrives($0) - 0.5) }
     }
-    let first = ends.searchDate(date, mode)
+    let first = controller.offlineSearchDate(ends)
     var found = planner(mode == .departure ? first ..< first + 3600 : first - 3600 ..< first)
     var listed = ends.inTime(found.map(ends.addingWalks), date, mode)
     controller.advanceOfflineSearchDate(after: first, journeys: found, continuing: false, ends: ends)
@@ -153,18 +157,16 @@ for offset in stride(from: 0.0, to: 720, by: 40) {
         ] {
             let (lines, end) = page(ends, mode, at: date, restoring: restoring)
             assert(Set(lines).count == lines.count, "No journey twice")
+            // Everything the rider can catch, also from a stop on their other side that the planner thinks is further.
             let expected = (-60 ..< 200).filter { index in
                 let planned = journey(index, toHome: mode == .arrival)
                 switch mode {
-                case .departure: return leaves(planned) >= ends.searchDate(date, mode) && leaves(planned) <= end
+                case .departure: return leaves(ends.addingWalks(to: planned)) >= date && leaves(planned) <= end
                 case .arrival: return arrives(planned) > ends.searchDate(date, mode) - 3600 && arrives(planned) <= end
                 }
             }
-            // Only journeys the rider can't catch are left out, and only by a first page.
             let missing = Set(expected).subtracting(lines)
-            assert(missing.allSatisfy {
-                mode == .departure && leaves(ends.addingWalks(to: journey($0, toHome: false))) < date
-            }, "No journey skipped: \(missing) \(mode) \(offset) \(restoring)")
+            assert(missing.isEmpty, "No journey skipped: \(missing) \(mode) \(offset) \(restoring)")
         }
     }
 }

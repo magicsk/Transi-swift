@@ -24,6 +24,8 @@ struct StopListIcon: View {
                 Image(systemName: "tram.fill").foregroundColor(.systemBlue)
             case "location":
                 Image(systemName: "location.fill").foregroundColor(.systemBlue)
+            case "place":
+                Image(systemName: "mappin.circle.fill").foregroundColor(.systemPurple)
             default:
                 Image(systemName: "bus.fill").foregroundColor(.systemGray)
         }

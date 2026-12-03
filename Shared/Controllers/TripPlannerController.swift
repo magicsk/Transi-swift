@@ -95,6 +95,8 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
     var restoredNowSearch = false
     /// When the current search ran; the date sheet can change `arrivalDepartureDate` before its results arrive.
     private var searchRanAt = Date()
+    /// Where the rider was then: every page of a search walks from, or to, the same point.
+    private var searchLocation: StopGps?
 
     private static func iApiFormatter(_ format: String) -> DateFormatter {
         let formatter = DateFormatter()
@@ -149,9 +151,21 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
         }
         if source == .initial {
             searchRanAt = arrivalDepartureDate
+            searchLocation = Self.currentLocation
         }
 
         let generation = generation(for: source)
+
+        if source == .initial,
+            let walk = ends(from: selectedFrom, to: selectedTo).directWalk(arrivalDepartureDate, arrivalDeparture)
+        {
+            loading = false
+            loadingMore = false
+            error = nil
+            trip = Trip(journey: [walk])
+            cacheTripForCurrentSearch(trip)
+            return
+        }
 
         if source == .initial {
             // The local engine when it's on and has the newest timetables, with trains for the day, else our server
@@ -166,14 +180,19 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
         fetchOnlineTrip(source: source, from: selectedFrom, to: selectedTo, generation: generation)
     }
 
+    private static var currentLocation: StopGps? {
+        LocationProvider.lastLocation.map { StopGps(lon: $0.coordinate.longitude, lat: $0.coordinate.latitude) }
+    }
+
+    private func ends(from: Stop, to: Stop) -> TripEnds {
+        TripEnds(from: from, to: to, location: searchLocation, stops: GlobalController.stopsListProvider.stops)
+    }
+
     /// The R-API and I-API search. Returns false when a stop has no station, so nothing was fetched.
     @discardableResult
     private func fetchOnlineTrip(source: FetchSource, from selectedFrom: Stop, to selectedTo: Stop, generation: Int) -> Bool {
-        guard let params = prepareFetchParameters(
-            source: source,
-            from: selectedFrom,
-            to: selectedTo
-        ) else { return false }
+        let ends = ends(from: selectedFrom, to: selectedTo)
+        guard let params = prepareFetchParameters(source: source, ends: ends) else { return false }
         let stops = GlobalController.stopsListProvider.stops
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
@@ -200,7 +219,8 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
                     from: selectedFrom,
                     to: selectedTo,
                     generation: generation,
-                    stops: stops
+                    stops: stops,
+                    ends: ends
                 )
             }
         }
@@ -208,8 +228,11 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
     }
 
     /// A planner search by stop names, on our server (`s-` journeys) or the local engine (`o-` journeys). Both page
-    /// the same way; a continuing page asks the source its first page came from.
-    private func fetchOfflineTrip(from: Stop, to: Stop, generation: Int, append: Bool = false, onServer: Bool = false) {
+    /// the same way; a continuing page asks the source its first page came from. `headStart`: see `TripEnds`.
+    private func fetchOfflineTrip(
+        from: Stop, to: Stop, generation: Int, append: Bool = false, onServer: Bool = false, headStart: Bool = true
+    ) {
+        let ends = ends(from: from, to: to)
         let searchDate: Date
         if append {
             guard !loadingMore, let nextDate = nextOfflineSearchDate else { return }
@@ -219,7 +242,7 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
                 self.loadingMore = true
             }
         } else {
-            searchDate = arrivalDepartureDate
+            searchDate = offlineSearchDate(ends, headStart: headStart)
             DispatchQueue.main.async {
                 guard self.isCurrentSearch(generation) else { return }
                 self.loading = true
@@ -227,22 +250,8 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
             }
         }
 
-        // Resolve "Actual location" (id=-1) to the nearest plannable stop's name, the stop the online path plans
-        // from too; the nearest stop can be a railway station the planners don't know.
-        let resolvedFromName: String
-        if from.id == -1 {
-            let nearestId = GlobalController.getNearestPlannableStopId()
-            resolvedFromName = GlobalController.getStopById(nearestId)?.name ?? ""
-        } else {
-            resolvedFromName = from.name ?? ""
-        }
-        let resolvedToName: String
-        if to.id == -1 {
-            let nearestId = GlobalController.getNearestPlannableStopId()
-            resolvedToName = GlobalController.getStopById(nearestId)?.name ?? ""
-        } else {
-            resolvedToName = to.name ?? ""
-        }
+        let resolvedFromName = ends.from.name ?? ""
+        let resolvedToName = ends.to.name ?? ""
 
         if resolvedFromName.isEmpty || resolvedToName.isEmpty {
             DispatchQueue.main.async {
@@ -264,11 +273,12 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
                 guard self.isCurrentSearch(generation) else { return }
                 self.loading = false
                 self.loadingMore = false
+                let found = journeys.map(ends.addingWalks)
                 if append {
                     let existing = self.trip.journey ?? []
                     let existingSet = Set(existing)
-                    let newJourneys = journeys.filter { !existingSet.contains($0) }
-                    self.advanceOfflineSearchDate(after: searchDate, journeys: journeys, continuing: true)
+                    let newJourneys = found.filter { !existingSet.contains($0) }
+                    self.advanceOfflineSearchDate(after: searchDate, journeys: journeys, continuing: true, ends: ends)
                     guard !newJourneys.isEmpty else { return }
                     self.trip.journey = self.sortedOfflineJourneys(existing + newJourneys)
                     self.cacheTripForCurrentSearch(self.trip)
@@ -276,9 +286,17 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
                     self.trip = Trip()
                     self.error = .noJourneys
                 } else {
+                    let inTime = ends.inTime(found, self.searchRanAt, self.arrivalDeparture)
+                    if inTime.isEmpty, searchDate < self.offlineSearchDate(ends, headStart: false) {
+                        // Only journeys that have left the rider behind: search from when they reach the nearest stop.
+                        self.fetchOfflineTrip(
+                            from: from, to: to, generation: generation, onServer: onServer, headStart: false
+                        )
+                        return
+                    }
                     self.error = nil // Clear any previous errors
-                    self.advanceOfflineSearchDate(after: searchDate, journeys: journeys, continuing: false)
-                    let newTrip = Trip(journey: self.sortedOfflineJourneys(journeys))
+                    self.advanceOfflineSearchDate(after: searchDate, journeys: journeys, continuing: false, ends: ends)
+                    let newTrip = Trip(journey: self.sortedOfflineJourneys(inTime.isEmpty ? found : inTime))
                     self.trip = newTrip
                     self.cacheTripForCurrentSearch(newTrip)
                 }
@@ -303,6 +321,7 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
             URLQueryItem(name: "max_transfers", value: String(maxTransfers)),
             URLQueryItem(name: "max_walk", value: String(maxWalkDuration)),
         ] + (arrivingAfter.map { [URLQueryItem(name: "arriving_after", value: $0.formatted(.iso8601))] } ?? [])
+            + (append ? [URLQueryItem(name: "continuing", value: "true")] : [])
         // URLComponents leaves "+" alone, which servers read as a space.
         let encodedQuery = query.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B") ?? ""
         fetchMagicApi(endpoint: "/timetable/trip?\(encodedQuery)", type: ServerTrip.self, timeout: MAGIC_API_FALLBACK_TIMEOUT) { [weak self] result in
@@ -333,12 +352,21 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
         }
     }
 
+    /// When the current search, by stop names, starts.
+    private func offlineSearchDate(_ ends: TripEnds, headStart: Bool = true) -> Date {
+        let maxWalk = TimeInterval(UserDefaults.standard.integer(forKey: Stored.tripMaxWalkDuration) * 60)
+        return ends.searchDate(searchRanAt, arrivalDeparture)
+            - (headStart && arrivalDeparture == .departure ? ends.headStart(maxWalk: maxWalk) : 0)
+    }
+
     /// Start the next offline page where this page's search window ended, so no journey is
     /// skipped. A window widened for sparse service ends after its last journey. Like online
     /// paging, arrive-by pages move forward too: the next date is the lower bound of the next
     /// page's arrivals (the first page's covered up to the requested time), so its journeys
-    /// list below.
-    private func advanceOfflineSearchDate(after searchDate: Date, journeys: [Journey], continuing: Bool) {
+    /// list below. `journeys` have the planner's times, between the stops, as the dates do.
+    private func advanceOfflineSearchDate(
+        after searchDate: Date, journeys: [Journey], continuing: Bool, ends: TripEnds
+    ) {
         let window = TimeInterval(OfflineRoutingEngine.searchWindowSeconds)
         let widestWindow = TimeInterval(OfflineRoutingEngine.maxSearchWindowSeconds)
         switch arrivalDeparture {
@@ -350,8 +378,10 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
             let latestArrival = journeys.compactMap { $0.parts?.last?.endArrival }.max()
             if continuing {
                 nextOfflineSearchDate = latestArrival.map { max(searchDate + window, $0) } ?? searchDate + widestWindow
+            } else if let latestArrival, latestArrival > searchDate {
+                nextOfflineSearchDate = latestArrival
             } else {
-                nextOfflineSearchDate = max(searchDate, latestArrival ?? searchDate)
+                nextOfflineSearchDate = searchDate - ends.lateArrivals
             }
         }
     }
@@ -376,13 +406,13 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
         journey.parts?.first?.startDeparture ?? .distantFuture
     }
 
-    private func prepareFetchParameters(source: FetchSource, from: Stop, to: Stop) -> FetchParams? {
-        let initialSearchDate = arrivalDepartureDate
+    private func prepareFetchParameters(source: FetchSource, ends: TripEnds) -> FetchParams? {
+        let initialSearchDate = ends.searchDate(searchRanAt, arrivalDeparture)
         let isInitial = source == .initial
 
         guard let params = Self.fetchParameters(
-            from: from,
-            to: to,
+            from: ends.from,
+            to: ends.to,
             rApiDate: isInitial ? initialSearchDate : nextRApiSearchDate ?? initialSearchDate,
             iApiDate: isInitial ? initialSearchDate : nextIApiSearchDate ?? initialSearchDate,
             arrivalDeparture: arrivalDeparture,
@@ -391,27 +421,19 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
         ) else { return nil }
 
         if isInitial {
-            self.nextRApiSearchDate = initialSearchDate
+            self.nextRApiSearchDate = initialSearchDate - (arrivalDeparture == .arrival ? ends.lateArrivals : 0)
             self.nextIApiSearchDate = initialSearchDate
         }
         return params
     }
 
-    /// Builds the R-API body and I-API URL for a search with the user's transfer and walk settings,
-    /// resolving the actual location (-1) to the nearest station and stop. Nil when a stop has no station.
+    /// Builds the R-API body and I-API URL for a search with the user's transfer and walk settings. Nil when a stop
+    /// has no station.
     private static func fetchParameters(
         from: Stop, to: Stop, rApiDate: Date, iApiDate: Date, arrivalDeparture: ArrivalDeparture,
         includeRApi: Bool, includeIApi: Bool
     ) -> FetchParams? {
-        guard var fromId = from.stationId, var toId = to.stationId else { return nil }
-
-        if fromId == -1 { fromId = GlobalController.getNearestStationId() }
-        if toId == -1 { toId = GlobalController.getNearestStationId() }
-
-        var fromStopId = from.id
-        var toStopId = to.id
-        if fromStopId == -1 { fromStopId = GlobalController.getNearestPlannableStopId() }
-        if toStopId == -1 { toStopId = GlobalController.getNearestPlannableStopId() }
+        guard let fromId = from.stationId, let toId = to.stationId else { return nil }
 
         let maxTransfers = UserDefaults.standard.integer(forKey: Stored.tripMaxTransfers)
         let maxWalkDuration = UserDefaults.standard.integer(forKey: Stored.tripMaxWalkDuration)
@@ -446,8 +468,8 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
             var iApiEndpoint = URLComponents(string: "/ba/api/cepo")!
             iApiEndpoint.queryItems = [
                 URLQueryItem(name: "v", value: "7"),
-                URLQueryItem(name: "a", value: "g\(fromStopId)"),
-                URLQueryItem(name: "b", value: "g\(toStopId)"),
+                URLQueryItem(name: "a", value: "g\(from.id)"),
+                URLQueryItem(name: "b", value: "g\(to.id)"),
                 URLQueryItem(name: "pd", value: searchDateFormatted),
                 URLQueryItem(name: "pt", value: searchTime),
                 URLQueryItem(name: "pa", value: arrivalDeparture == .arrival ? "1" : "0"),
@@ -552,12 +574,12 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
 
     private func handleFetchResults(
         rResult: RApiTrip?, iResult: IApiTripResponse?, source: FetchSource,
-        from: Stop, to: Stop, generation: Int, stops: [Stop]
+        from: Stop, to: Stop, generation: Int, stops: [Stop], ends: TripEnds
     ) {
         let rJourneys = rResult?.journey ?? []
         let iJourneys = iResult?.journeys ?? []
         let mappedIJourneys = mapIApiToJourneys(iJourneys, stops: stops)
-        let newUnifiedJourneys = mapRApiToJourneys(rJourneys) + mappedIJourneys
+        let newUnifiedJourneys = (mapRApiToJourneys(rJourneys) + mappedIJourneys).map(ends.addingWalks)
 
         DispatchQueue.main.async {
             guard self.isCurrentSearch(generation) else { return }
@@ -594,7 +616,8 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
 
             if source == .initial {
 
-                let uniqueJourneys = self.sortedJourneys(Array(Set(newUnifiedJourneys)))
+                let inTime = ends.inTime(newUnifiedJourneys, self.searchRanAt, self.arrivalDeparture)
+                let uniqueJourneys = self.sortedJourneys(Array(Set(inTime.isEmpty ? newUnifiedJourneys : inTime)))
 
                 self.lastSearchDate = Date()
 
@@ -618,15 +641,18 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
     /// Call on the main thread; completes on it, with no journeys when nothing was found.
     func searchJourneys(from: Stop, to: Stop, at date: Date, completion: @escaping ([Journey]) -> Void) {
         let database = GlobalController.timetableDatabase
+        let stops = GlobalController.stopsListProvider.stops
+        let ends = TripEnds(from: from, to: to, location: Self.currentLocation, stops: stops)
+        let searchDate = ends.searchDate(date, .departure)
         func soonestFirst(_ journeys: [Journey]) -> [Journey] {
-            Array(Set(journeys))
+            Array(Set(journeys.map(ends.addingWalks)))
                 .sorted { ($0.parts?.first?.startDeparture ?? date) < ($1.parts?.first?.startDeparture ?? date) }
         }
         func searchOffline() {
             database.queryOfflineTrip(
-                fromName: from.name ?? "",
-                toName: to.name ?? "",
-                date: date,
+                fromName: ends.from.name ?? "",
+                toName: ends.to.name ?? "",
+                date: searchDate,
                 arrivalDeparture: .departure,
                 maxTransfers: UserDefaults.standard.integer(forKey: Stored.tripMaxTransfers),
                 maxWalkDuration: UserDefaults.standard.integer(forKey: Stored.tripMaxWalkDuration)
@@ -642,10 +668,9 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
             return
         }
         let params = Self.fetchParameters(
-            from: from, to: to, rApiDate: date, iApiDate: date, arrivalDeparture: .departure,
+            from: ends.from, to: ends.to, rApiDate: searchDate, iApiDate: searchDate, arrivalDeparture: .departure,
             includeRApi: true, includeIApi: true
         )
-        let stops = GlobalController.stopsListProvider.stops
 
         // fetchRApiPost may wait for the session token, so start it off the main thread.
         DispatchQueue.global(qos: .userInitiated).async {
@@ -838,16 +863,21 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
     }
 
     private func preparePagination(for trip: Trip) {
-        nextRApiSearchDate = trip.journey?
+        searchLocation = TripEnds.location(of: trip, from: from, to: to)
+        let ends = ends(from: from, to: to)
+        let journeys = trip.journey?.map(ends.planned)
+        nextRApiSearchDate = journeys?
             .last(where: { $0.id.hasPrefix("r-") })?
             .parts?.first?.startDeparture.addingTimeInterval(60)
-        nextIApiSearchDate = trip.journey?
+        nextIApiSearchDate = journeys?
             .last(where: { $0.id.hasPrefix("i-") })?
             .parts?.first?.startDeparture.addingTimeInterval(60)
         nextOfflineSearchDate = nil
-        let offlineJourneys = trip.journey?.filter { $0.id.hasPrefix("o-") || $0.id.hasPrefix("s-") } ?? []
+        let offlineJourneys = journeys?.filter { $0.id.hasPrefix("o-") || $0.id.hasPrefix("s-") } ?? []
         if !offlineJourneys.isEmpty {
-            advanceOfflineSearchDate(after: arrivalDepartureDate, journeys: offlineJourneys, continuing: false)
+            advanceOfflineSearchDate(
+                after: offlineSearchDate(ends), journeys: offlineJourneys, continuing: false, ends: ends
+            )
         }
     }
 
@@ -926,5 +956,132 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
         DispatchQueue.main.async {
             if self.from == .empty { self.from = .actualLocation }
         }
+    }
+}
+
+/// What a search runs between. The planners only get stops, so the rider's position never leaves the phone; the walks
+/// between the stops and the rider's location or a picked place are added here.
+struct TripEnds {
+    /// The stops the planners search between: the ones nearest a location or place.
+    let from, to: Stop
+    /// The location or place the rider starts from or goes to, with its position; nil where that is the stop.
+    let start, end: Stop?
+
+    /// Walks from the stop's position, so a platform further away can still make a journey arrive late. A next page
+    /// starts this much earlier to list those the first one left out.
+    var lateArrivals: TimeInterval { end == nil ? 0 : 5 * 60 }
+
+    /// When the planners search for `date`: once the rider has walked to the first stop, or before the walk from the
+    /// last one.
+    func searchDate(_ date: Date, _ mode: ArrivalDeparture) -> Date {
+        switch mode {
+        case .departure: return start.map { date + Self.walk($0, from.gps) } ?? date
+        case .arrival: return end.map { date - Self.walk($0, to.gps) } ?? date
+        }
+    }
+
+    /// How much sooner than `searchDate` a departure search by stop names starts. The planner walks from `from` to other
+    /// stops, up to `maxWalk` seconds, but one on the rider's other side is closer to them: its next departure, which
+    /// they can still catch, would be missing. `inTime` leaves out those they can't.
+    func headStart(maxWalk: TimeInterval) -> TimeInterval {
+        start.map { min(2 * Self.walk($0, from.gps), maxWalk) } ?? 0
+    }
+
+    /// `journey` with the walks to the stop it boards at and from the one it alights at, instead of the planner's.
+    func addingWalks(to journey: Journey) -> Journey {
+        guard var parts = journey.parts, !parts.isEmpty else { return journey }
+        if let start {
+            let index = parts.firstIndex { $0.routeType != 64 } ?? 0
+            let ride = parts[index]
+            let gps = ride.startStopGps ?? from.gps
+            parts.replaceSubrange(..<index, with: [Part(
+                startStopName: start.name, endStopName: ride.startStopName, endStopCode: ride.startStopCode,
+                startDeparture: ride.startDeparture - Self.walk(start, gps), endArrival: ride.startDeparture,
+                routeType: 64, tripHeadsign: "Walk", startStopGps: start.gps, endStopGps: gps
+            )])
+        }
+        if let end {
+            let index = parts.lastIndex { $0.routeType != 64 } ?? parts.count - 1
+            let ride = parts[index]
+            let gps = ride.endStopGps ?? to.gps
+            parts.replaceSubrange((index + 1)..., with: [Part(
+                startStopName: ride.endStopName, endStopName: end.name, startStopCode: ride.endStopCode,
+                startDeparture: ride.endArrival, endArrival: ride.endArrival + Self.walk(end, gps),
+                routeType: 64, tripHeadsign: "Walk", startStopGps: gps, endStopGps: end.gps
+            )])
+        }
+        var journey = journey
+        journey.parts = parts
+        return journey
+    }
+
+    /// `journey`, which has the walks, with times the planners page by: no later than they had it leave `from` and
+    /// reach `to`. Too early only makes the next page repeat journeys, which are then left out.
+    func planned(_ journey: Journey) -> Journey {
+        var journey = journey
+        if end != nil { _ = journey.parts?.popLast() }
+        guard start != nil else { return journey }
+        return TripEnds(from: from, to: to, start: from, end: nil).addingWalks(to: journey)
+    }
+
+    /// The first page's journeys without those the rider must leave for before `date`, or arrives with after it, as a
+    /// platform can be further away than its stop's position.
+    func inTime(_ journeys: [Journey], _ date: Date, _ mode: ArrivalDeparture) -> [Journey] {
+        // In whole minutes, as they are shown.
+        func minute(_ date: Date?) -> Double { ((date ?? .distantPast).timeIntervalSinceReferenceDate / 60).rounded(.down) }
+        return journeys.filter {
+            switch mode {
+            case .departure: return start == nil || minute($0.parts?.first?.startDeparture) >= minute(date)
+            case .arrival: return end == nil || minute($0.parts?.last?.endArrival) <= minute(date)
+            }
+        }
+    }
+
+    /// The whole way on foot, when both ends have the same nearest stop.
+    func directWalk(_ date: Date, _ mode: ArrivalDeparture) -> Journey? {
+        guard from.id == to.id, start != nil || end != nil else { return nil }
+        let (start, end) = (start ?? from, end ?? to)
+        let seconds = Self.walk(start, end.gps)
+        let leaves = mode == .departure ? date : date - seconds
+        return Journey(id: "w-\(UUID().uuidString)", parts: [Part(
+            startStopName: start.name, endStopName: end.name, startDeparture: leaves, endArrival: leaves + seconds,
+            routeType: 64, tripHeadsign: "Walk", startStopGps: start.gps, endStopGps: end.gps
+        )])
+    }
+
+    /// Where the rider was when a saved trip was searched; nil when no end was their location, or it has no walk there.
+    static func location(of trip: Trip, from: Stop, to: Stop) -> StopGps? {
+        let parts = trip.journey?.first?.parts
+        if from.id == Stop.actualLocation.id, parts?.first?.startStopName == from.name { return parts?.first?.startStopGps }
+        if to.id == Stop.actualLocation.id, parts?.last?.endStopName == to.name { return parts?.last?.endStopGps }
+        return nil
+    }
+
+    private static func walk(_ point: Stop, _ gps: StopGps?) -> TimeInterval {
+        guard let gps else { return 0 }
+        let meters = point.distance(to: CLLocationCoordinate2D(latitude: gps.lat, longitude: gps.lon))
+        return TimeInterval(OfflineWalk.seconds(forMeters: meters))
+    }
+}
+
+extension TripEnds {
+    /// `location` is the rider's. Without one, or over an hour's walk from any stop, a search runs from the nearest
+    /// stop known, without a walk.
+    init(from: Stop, to: Stop, location: StopGps?, stops: [Stop]) {
+        // Railway stations outside IDS BK have no station id: the planners don't know them.
+        func resolve(_ stop: Stop) -> (stop: Stop, point: Stop?) {
+            guard stop.id < 0 else { return (stop, nil) }
+            let plannable = stops.filter { $0.id > 0 && $0.stationId != nil }
+            var point = stop
+            if stop.id == Stop.actualLocation.id {
+                (point.lat, point.lng) = (location?.lat, location?.lon)
+            }
+            guard point.gps != nil, let nearest = plannable.min(by: {
+                $0.distance(to: point.location) < $1.distance(to: point.location)
+            }) else { return (plannable.first ?? .empty, nil) }
+            return (nearest, Self.walk(point, nearest.gps) <= 60 * 60 ? point : nil)
+        }
+        let (start, end) = (resolve(from), resolve(to))
+        self.init(from: start.stop, to: end.stop, start: start.point, end: end.point)
     }
 }

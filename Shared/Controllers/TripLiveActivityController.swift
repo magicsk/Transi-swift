@@ -287,7 +287,10 @@ final class TripLiveActivityController: ObservableObject {
             from = stops.stop(stationId: part?.startStationId, name: part?.startStopName, platform: part?.startStopCode)
         }
         let last = journey.parts?.last
-        guard let from, let to = stops.stop(stationId: last?.endStationId, name: last?.endStopName, platform: nil) else {
+        // A journey to a place, or to where the rider searched it from, ends at no stop.
+        let to = stops.filter { $0.id > 0 }.stop(stationId: last?.endStationId, name: last?.endStopName, platform: nil)
+            ?? last?.endStopGps.map { .place(last?.endStopName ?? "", lat: $0.lat, lng: $0.lon) }
+        guard let from, let to else {
             _ = alternativeSearch.receive([], for: missed)
             return
         }

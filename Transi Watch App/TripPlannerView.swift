@@ -29,7 +29,7 @@ struct TripPlannerView: View {
         let needsFix = from.id == Stop.actualLocation.id || to.id == Stop.actualLocation.id
         // A stop without a station can't be searched; the planner would wait for routes that never come.
         return from.name?.isEmpty == false && to.name?.isEmpty == false && from.id != to.id
-            && from.stationId != nil && to.stationId != nil
+            && [from, to].allSatisfy { $0.stationId != nil || $0.isPlace }
             && (!needsFix || LocationProvider.lastLocation != nil)
     }
 
