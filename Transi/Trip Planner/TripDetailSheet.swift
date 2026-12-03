@@ -968,7 +968,7 @@ private extension View {
 }
 
 /// Worded as on the trip Live Activity (`getDelayText`).
-private struct DelayText: View {
+struct DelayText: View {
     let seconds: Int?
 
     var body: some View {

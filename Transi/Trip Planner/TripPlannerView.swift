@@ -17,6 +17,8 @@ struct TripPlannerView: View {
     @State private var dateDialog = false
     @State private var showScheduledTrips = false
     @State private var path = [Journey]()
+    /// Not while a trip's detail or another tab is on top.
+    @State private var isOnScreen = false
     /// A journey to show once the planner's sheets have gone, so the detail can present its own.
     @State private var journeyAfterSheets: Journey?
     private static let feedbackGenerator: UIImpactFeedbackGenerator = {
@@ -75,6 +77,8 @@ struct TripPlannerView: View {
                     }
                 }
                 .padding(.top, -16.0)
+                .onAppear { isOnScreen = true }
+                .onDisappear { isOnScreen = false }
                 .navigationTitle(Text("Trip planner"))
                 .navigationDestination(for: Journey.self) { journey in
                     // A new detail when another journey takes this one's place, like the trip followed instead.
@@ -222,7 +226,8 @@ struct TripPlannerView: View {
             TripPlannerList(
                 trip,
                 search.id == currentSearchID && tripPlannerController.loading,
-                search.id == currentSearchID && tripPlannerController.loadingMore
+                search.id == currentSearchID && tripPlannerController.loadingMore,
+                isCurrent: search.id == currentSearchID && isOnScreen
             ) { journey in
                 guard search.id == currentSearchID else { return }
                 tripPlannerController.loadMoreTripsIfNeeded(journey)
@@ -239,6 +244,7 @@ struct TripPlannerView: View {
                 tripPlannerController.trip,
                 tripPlannerController.loading,
                 tripPlannerController.loadingMore,
+                isCurrent: isOnScreen,
                 loadMoreTripsIfNeeded: tripPlannerController.loadMoreTripsIfNeeded
             )
         } else {

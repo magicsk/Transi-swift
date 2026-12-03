@@ -10,19 +10,24 @@ import SwiftUI
 
 struct TripPlannerTransitListItem: View {
     let part: Part
+    /// Whether the row has a place for this ride's live delay, and the delay in seconds once known.
+    let showsDelay: Bool
+    let delaySeconds: Int?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     /// Keeps the times in a column; they never wrap or truncate, which a fixed width did above the default size.
     @ScaledMetric(relativeTo: .body) private var timeWidth = 47.5
 
-    init(_ part: Part) {
+    init(_ part: Part, showsDelay: Bool = false, delaySeconds: Int? = nil) {
         self.part = part
+        self.showsDelay = showsDelay
+        self.delaySeconds = delaySeconds
     }
 
     var body: some View {
         Label {
             VStack(alignment: .leading) {
-                Group {
+                HStack(alignment: .top) {
                     // Wraps where a scrolling marquee would be hard to read or move too much.
                     if reduceMotion || dynamicTypeSize.isAccessibilitySize {
                         Text(part.tripHeadsign ?? "Error")
@@ -36,12 +41,18 @@ struct TripPlannerTransitListItem: View {
                             rightFade: 16,
                             startDelay: 0
                         )
+                        // It only works out whether to scroll when it appears.
+                        .id(showsDelay)
+                    }
+                    // Right above the departure time, whose own line has no room left beside the stop.
+                    if showsDelay, !dynamicTypeSize.isAccessibilitySize {
+                        delay
                     }
                 }
                 .padding(.leading, 20.0)
                 // Stacked at accessibility sizes, the boarding and alighting stops need a gap between them.
                 VStack(alignment: .leading, spacing: dynamicTypeSize.isAccessibilitySize ? 8.0 : nil) {
-                    stopLine(part.startDeparture, part.startStopName, part.startStopCode)
+                    stopLine(part.startDeparture, part.startStopName, part.startStopCode, showsDelay: showsDelay)
                     stopLine(part.endArrival, part.endStopName, part.endStopCode)
                 }.padding(.leading, 25.5)
             }
@@ -59,7 +70,7 @@ struct TripPlannerTransitListItem: View {
 
     /// A time, stop and platform side by side, or the time above the stop at accessibility text sizes, where the
     /// three don't fit beside the line badge and the time would wrap or overlap the stop.
-    private func stopLine(_ time: Date, _ name: String?, _ code: String?) -> some View {
+    private func stopLine(_ time: Date, _ name: String?, _ code: String?, showsDelay: Bool = false) -> some View {
         let layout = dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2.0))
             : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
@@ -68,11 +79,28 @@ struct TripPlannerTransitListItem: View {
                 .monospacedDigit()
                 .fixedSize()
                 .frame(minWidth: timeWidth, alignment: .leading)
+            if showsDelay, dynamicTypeSize.isAccessibilitySize {
+                delay
+            }
             HStack(alignment: .bottom) {
                 Text(name ?? "Error")
                 TripPlannerStopCodeView(code: code)
             }
         }
+    }
+
+    /// The same size for any delay and while it is unknown, so live updates never move the row.
+    private var delay: some View {
+        DelayText(seconds: 600)
+            .lineLimit(1)
+            .hidden()
+            .overlay(alignment: dynamicTypeSize.isAccessibilitySize ? .leading : .trailing) {
+                DelayText(seconds: delaySeconds)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.4)
+            }
+            // Before the headsign beside it.
+            .layoutPriority(1)
     }
 }
 
