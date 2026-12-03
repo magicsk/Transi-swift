@@ -4,7 +4,7 @@ enum OfflineWalk {
     /// Effective speed in m/s over straight-line distance. Real paths detour
     /// around blocks and climb hills, so this is deliberately slower than an
     /// actual walking pace applied to a routed path.
-    static let metersPerSecond = 0.9
+    static let metersPerSecond = 1.0
     static let minimumSeconds = 60
 
     static func seconds(forMeters meters: Double) -> Int {

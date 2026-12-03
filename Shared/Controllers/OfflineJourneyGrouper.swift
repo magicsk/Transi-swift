@@ -8,11 +8,33 @@ final class OfflineJourneyGrouper {
             groups[groupKey(candidate), default: []].append(candidate)
         }
         let rank = ranker(for: mode)
-        return groups.values.map { group in
+        let journeys = groups.values.map { group in
             let sorted = group.sorted(by: rank)
             return OfflineGroupedJourney(representative: sorted[0], alternatives: Array(sorted.dropFirst()))
         }
-        .sorted { rank($0.representative, $1.representative) }
+        return withoutNeedlessTransfers(journeys)
+            .sorted { rank($0.representative, $1.representative) }
+    }
+
+    private static let needlessTransferSlackMinutes = 3
+    private static let needlessTransferWalkSlackSeconds = 180
+
+    /// Drops journeys that change more often than another one, yet save at most a few minutes over it.
+    private func withoutNeedlessTransfers(_ journeys: [OfflineGroupedJourney]) -> [OfflineGroupedJourney] {
+        var kept = [OfflineGroupedJourney]()
+        for journey in journeys.sorted(by: { $0.representative.transferCount < $1.representative.transferCount })
+            where !kept.contains(where: { isSimplerAlternative($0.representative, to: journey.representative) }) {
+            kept.append(journey)
+        }
+        return kept
+    }
+
+    private func isSimplerAlternative(_ lhs: OfflineJourneyCandidate, to rhs: OfflineJourneyCandidate) -> Bool {
+        lhs.transferCount < rhs.transferCount &&
+            minute(lhs.departureSeconds) >= minute(rhs.departureSeconds) - Self.needlessTransferSlackMinutes &&
+            minute(lhs.arrivalSeconds) <= minute(rhs.arrivalSeconds) + Self.needlessTransferSlackMinutes &&
+            lhs.walkSeconds <= rhs.walkSeconds + Self.needlessTransferWalkSlackSeconds &&
+            endpointKey(lhs) == endpointKey(rhs)
     }
 
     private static let maxTransferWaitSeconds = 2 * 60 * 60
