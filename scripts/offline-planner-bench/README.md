@@ -1,6 +1,6 @@
 # Offline planner bench
 
-Runs offline `planTrip` on `queries.json` (30 seeded Bratislava pairs, Mon 2026-11-23) and scores it against the online planners. Run from this folder; use copies of the timetable DBs (they open read-write).
+Runs offline `planTrip` on `queries.json` (30 seeded Bratislava pairs, Mon 2026-12-07) and scores it against the online planners. Run from this folder; use copies of the timetable DBs (they open read-write).
 
 1. `node online.mjs ../../Release.xcconfig > online.jsonl` fetches the online journeys (URLs and keys are read from that file).
 2. `swiftc -O ../../Shared/Util/SQLite.swift ../../Shared/Extensions/{Date,String,CLLocationCoordinate2D}.swift ../../Shared/Util/DateTime.swift ../../Shared/Models/{Trip,StopGps,Stops}.swift ../../Shared/Controllers/Offline{RoutingTypes,RoutingContext,StopResolver,TimetableRouter,JourneyGrouper,RoutingEngine}.swift bench.swift -o /tmp/offline-bench`
