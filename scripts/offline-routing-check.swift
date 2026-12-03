@@ -210,6 +210,9 @@ enum OfflineRoutingCheck {
             if let needlessTransferSignature = needlessTransferSignature(in: journeys) {
                 failures.append("\(check.label): needless transfers \(needlessTransferSignature)")
             }
+            if journeys.contains(where: { $0.transferBuffers().values.contains { $0.minutes < 1 } }) {
+                failures.append("\(check.label): a change without a minute to spare")
+            }
             if let extremeDurationSignature = extremeDurationJourneySignature(in: journeys) {
                 failures.append("\(check.label): extreme duration detour \(extremeDurationSignature)")
             }
