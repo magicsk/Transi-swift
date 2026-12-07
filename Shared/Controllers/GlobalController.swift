@@ -168,7 +168,7 @@ struct GlobalController {
 
     private static func registerUserDefaults() {
         UserDefaults.standard.register(defaults: [
-            Stored.tripSaveDuration: -1,
+            Stored.tripSaveDuration: 24,
             Stored.tripMaxTransfers: 3,
             Stored.tripMinChangeDuration: 1,
             Stored.tripMaxWalkDuration: 15,

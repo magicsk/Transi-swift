@@ -25,7 +25,7 @@ struct SettingsView: View {
     @AppStorage(Stored.tripMaxWalkDuration) var tripMaxWalkDuration = 15
     @AppStorage(Stored.tripMaxTransfers) var tripMaxTransfers = 3
     @AppStorage(Stored.tripMinChangeDuration) var tripMinChangeDuration = 1
-    @AppStorage(Stored.tripSaveDuration) var tripSaveDuration = -1
+    @AppStorage(Stored.tripSaveDuration) var tripSaveDuration = 24
     @AppStorage(Stored.offlineTripPlanner) var offlineTripPlanner = false
     @AppStorage(Stored.timetableAllowCellularUpdates) var allowCellularDatabaseUpdates = false
     @AppStorage(Stored.magicApiUrlOverride) var magicApiUrlOverride = ""
