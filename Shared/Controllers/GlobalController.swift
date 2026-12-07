@@ -113,6 +113,10 @@ struct GlobalController {
                 #endif
             case .active:
                 locationProvider.startUpdatingLocation()
+                #if os(iOS)
+                // Not on the watch, where raising the wrist would empty the results shown over the planner.
+                tripPlanner.startNewTripIfResultsExpired()
+                #endif
                 // A followed trip keeps the full accuracy in the background, so no fresh fix may come to switch the
                 // table to where the traveller got to.
                 if LocationProvider.lastLocation != nil {

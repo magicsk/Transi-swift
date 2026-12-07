@@ -830,7 +830,12 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
     }
 
     func showRecentSearch(_ search: RecentTripSearch) {
-        guard let search = recentSearches.first(where: { $0.id == search.id }) else { return }
+        guard let index = recentSearches.firstIndex(where: { $0.id == search.id }) else { return }
+        // Results kept past the setting while the app stayed open are searched again.
+        if !Self.keepsResults(savedAt: recentSearches[index].tripSavedAt, sinceLaunch: true) {
+            recentSearches[index].trip = nil
+        }
+        let search = recentSearches[index]
         from = search.from
         to = search.to
         arrivalDeparture = search.arrivalDeparture
@@ -1003,6 +1008,17 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
         newTripFrom = from
     }
 
+    /// Back on the New trip page when the open search's results are older than the save setting, as after the app
+    /// waited in the background for a day.
+    func startNewTripIfResultsExpired() {
+        let id = RecentTripSearch(from: from, to: to).id
+        guard let index = recentSearches.firstIndex(where: { $0.id == id }), recentSearches[index].trip != nil,
+            !Self.keepsResults(savedAt: recentSearches[index].tripSavedAt, sinceLaunch: true)
+        else { return }
+        recentSearches[index].trip = nil
+        startNewTrip()
+    }
+
     /// The favorite stop chosen in Settings while it is one, else the current location once there is one. Settings
     /// lists the same stops.
     private static var newTripStart: Stop {
@@ -1016,18 +1032,22 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
         return LocationProvider.lastLocation == nil ? .empty : .actualLocation
     }
 
+    /// Whether results saved then are still kept, by the setting. "Until app restart" keeps those saved `sinceLaunch`.
+    private static func keepsResults(savedAt: Date?, sinceLaunch: Bool) -> Bool {
+        let saveDuration = UserDefaults.standard.integer(forKey: Stored.tripSaveDuration)
+        switch saveDuration {
+        case -1: return true
+        case 0: return sinceLaunch
+        default: return savedAt.map { Date().timeIntervalSince($0) < Double(saveDuration) * 3600 } == true
+        }
+    }
+
     /// Loads the recent searches, without the results kept for less long than the setting.
     func loadSavedTrip() {
         let generation = searchGenerationLock.withLock { searchGeneration }
         recentSearchQueue.async {
             let defaults = UserDefaults.standard
-            let saveDuration = defaults.integer(forKey: Stored.tripSaveDuration)
-            let now = Date()
-            func canRestore(_ savedAt: Date?) -> Bool {
-                saveDuration == -1 || (saveDuration > 0 && savedAt.map {
-                    now.timeIntervalSince($0) < Double(saveDuration) * 3600
-                } == true)
-            }
+            func canRestore(_ savedAt: Date?) -> Bool { Self.keepsResults(savedAt: savedAt, sinceLaunch: false) }
             var searches = Array((defaults.retrieve(
                 object: [RecentTripSearch].self, forKey: Stored.tripRecentSearches
             ) ?? []).prefix(Self.recentSearchLimit))
