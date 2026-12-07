@@ -161,6 +161,16 @@ class TimetableDatabase: ObservableObject {
         }
     }
 
+    /// Opens and updates the database while offline timetables or the offline trip planner are on, else closes it.
+    func applyOfflineSettings() {
+        if shouldMaintainOfflineDatabase {
+            _ = openDatabases()
+            checkAndUpdate()
+        } else {
+            closeDatabases()
+        }
+    }
+
     func checkAndUpdate(
         force: Bool = false,
         allowBackgroundContinuation: Bool = true,
@@ -304,7 +314,7 @@ class TimetableDatabase: ObservableObject {
         }
     }
 
-    private func fetchManifest(completion: @escaping (Result<TimetableManifest, Error>) -> Void) {
+    func fetchManifest(completion: @escaping (Result<TimetableManifest, Error>) -> Void) {
         guard let url = URL(string: "\(GlobalController.magicApiBaseUrl)/timetable/manifest") else {
             completion(.failure(NSError(domain: "TimetableDatabase", code: -1)))
             return

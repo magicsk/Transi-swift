@@ -193,6 +193,7 @@ struct GlobalController {
             Stored.tripReminderMinutes: 15,
             Stored.tripStartMinutes: 15,
             Stored.timetableAllowCellularUpdates: false,
+            Stored.offlineSetupDone: false,
         ])
     }
 

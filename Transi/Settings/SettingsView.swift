@@ -167,7 +167,7 @@ struct SettingsView: View {
                         timetableDatabase.checkAndUpdate(force: true)
                     }
                 }
-            timetableDownloadStatusRow
+            TimetableDownloadStatusRow()
             databaseStatusRows
         } header: {
             Text("Offline database")
@@ -257,31 +257,6 @@ struct SettingsView: View {
         }
     }
 
-    @ViewBuilder
-    private var timetableDownloadStatusRow: some View {
-        switch timetableDatabase.downloadState {
-        case .checking:
-            Label("Checking for timetable updates", systemImage: "arrow.triangle.2.circlepath")
-        case .downloading:
-            VStack(alignment: .leading, spacing: 6) {
-                Text(timetableDatabase.downloadDetail ?? "Downloading timetable database")
-                ProgressView(value: timetableDatabase.downloadProgress ?? 0)
-                if let progress = timetableDatabase.downloadProgress {
-                    Text("\(Int(progress * 100))%")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                }
-            }
-        case .decompressing:
-            Label(timetableDatabase.downloadDetail ?? "Installing timetable database", systemImage: "archivebox")
-        case let .error(message):
-            Label(message, systemImage: "exclamationmark.triangle")
-                .foregroundColor(.orange)
-        default:
-            EmptyView()
-        }
-    }
-
     private func warnIfForegroundDownloadIsRequired() {
         if #available(iOS 26.0, *) {
             return
@@ -292,11 +267,8 @@ struct SettingsView: View {
     private func updateOfflineDatabaseState() {
         if offlineTimetables || offlineTripPlanner {
             warnIfForegroundDownloadIsRequired()
-            _ = timetableDatabase.openDatabases()
-            timetableDatabase.checkAndUpdate()
-        } else {
-            timetableDatabase.closeDatabases()
         }
+        timetableDatabase.applyOfflineSettings()
     }
 
     // MARK: - Scheduled Trips
@@ -524,6 +496,35 @@ private struct PassZonesView: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+/// Checking, downloading, installing or the error of the timetable database download, while one runs or failed.
+struct TimetableDownloadStatusRow: View {
+    @ObservedObject private var timetableDatabase = GlobalController.timetableDatabase
+
+    var body: some View {
+        switch timetableDatabase.downloadState {
+        case .checking:
+            Label("Checking for timetable updates", systemImage: "arrow.triangle.2.circlepath")
+        case .downloading:
+            VStack(alignment: .leading, spacing: 6) {
+                Text(timetableDatabase.downloadDetail ?? "Downloading timetable database")
+                ProgressView(value: timetableDatabase.downloadProgress ?? 0)
+                if let progress = timetableDatabase.downloadProgress {
+                    Text("\(Int(progress * 100))%")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+            }
+        case .decompressing:
+            Label(timetableDatabase.downloadDetail ?? "Installing timetable database", systemImage: "archivebox")
+        case let .error(message):
+            Label(message, systemImage: "exclamationmark.triangle")
+                .foregroundColor(.orange)
+        default:
+            EmptyView()
+        }
     }
 }
 

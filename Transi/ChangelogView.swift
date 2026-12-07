@@ -48,18 +48,22 @@ extension Changelog {
         let body: String?
     }
 
+    /// Marks the running version's notes seen on a fresh install, which has nothing new to show. Call at launch, before
+    /// the stops are saved: cached stops mean an earlier version already ran.
+    static func skipOnFreshInstall() {
+        let defaults = UserDefaults.standard
+        if defaults.string(forKey: Stored.changelogVersion) == nil, defaults.string(forKey: Stored.stopsVersion) == nil,
+           let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String {
+            defaults.set(version, forKey: Stored.changelogVersion)
+        }
+    }
+
     /// Calls `completion` on the main thread with the running version's release notes until `ChangelogView` has been shown.
     static func fetchIfUpdated(completion: @escaping (Changelog) -> Void) {
         let defaults = UserDefaults.standard
         let lastVersion = defaults.string(forKey: Stored.changelogVersion)
         guard let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
               lastVersion != version else { return }
-
-        // Cached stops mean an earlier version already ran; skip the changelog on a fresh install.
-        if lastVersion == nil, defaults.string(forKey: Stored.stopsVersion) == nil {
-            defaults.set(version, forKey: Stored.changelogVersion)
-            return
-        }
 
         let url = URL(string: "https://api.github.com/repos/magicsk/Transi-swift/releases/tags/v\(version)")!
         fetchData(request: URLRequest(url: url), type: GitHubRelease.self) { result in
@@ -131,7 +135,8 @@ struct ChangelogView: View {
     }
 }
 
-private extension View {
+extension View {
+    /// A Continue button pinned under scrolling content, on Liquid Glass where available.
     @ViewBuilder
     func continueBar(action: @escaping () -> Void) -> some View {
         let button = Button(action: action) {

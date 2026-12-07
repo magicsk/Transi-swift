@@ -40,6 +40,8 @@ struct Stored {
     static let magicApiUrlOverride = "magic_api_url_override"
     static let developerSettings = "developer_settings"
     static let changelogVersion = "changelog_version"
+    /// Whether the first-launch offline setup was shown, or not needed as offline mode was already on.
+    static let offlineSetupDone = "offline_setup_done"
     static let passDays = "pass_days"
     static let passValidFrom = "pass_valid_from"
     static let passZones = "pass_zones"

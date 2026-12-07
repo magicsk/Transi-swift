@@ -65,6 +65,7 @@
 		DA0FF11E0EE000000000000B /* OfflineJourneyGrouper.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA0FF11E0EE000000000000C /* OfflineJourneyGrouper.swift */; };
 		DA10FA402A0939A2005D7E49 /* TripPlannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA10FA3F2A0939A2005D7E49 /* TripPlannerView.swift */; };
 		DA1C4A6F2F8F000100C0FFEE /* ChangelogView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA1C4A6E2F8F000100C0FFEE /* ChangelogView.swift */; };
+		DA1C4A712F8F000100C0FFEE /* OfflineSetupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA1C4A702F8F000100C0FFEE /* OfflineSetupView.swift */; };
 		DA1C5A182CB49F3C00DB1032 /* VirtualTableActivityLiveViewLarge.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA1C5A172CB49F3C00DB1032 /* VirtualTableActivityLiveViewLarge.swift */; };
 		DA1C5A192CB49F3C00DB1032 /* VirtualTableActivityLiveViewLarge.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA1C5A172CB49F3C00DB1032 /* VirtualTableActivityLiveViewLarge.swift */; };
 		DA1C7E5B0F2B4C6D8E9A1B2C /* PartLiveTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA1C7E5A0F2B4C6D8E9A1B2C /* PartLiveTracker.swift */; };
@@ -299,6 +300,7 @@
 		DA15FBBD3CE82E468F9A2F02 /* libz.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libz.tbd; path = usr/lib/libz.tbd; sourceTree = SDKROOT; };
 		DA16CE482B33AFE100B27B1E /* TimetableDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimetableDetailView.swift; sourceTree = "<group>"; };
 		DA1C4A6E2F8F000100C0FFEE /* ChangelogView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChangelogView.swift; sourceTree = "<group>"; };
+		DA1C4A702F8F000100C0FFEE /* OfflineSetupView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfflineSetupView.swift; sourceTree = "<group>"; };
 		DA1C5A172CB49F3C00DB1032 /* VirtualTableActivityLiveViewLarge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VirtualTableActivityLiveViewLarge.swift; sourceTree = "<group>"; };
 		DA1C7E5A0F2B4C6D8E9A1B2C /* PartLiveTracker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartLiveTracker.swift; sourceTree = "<group>"; };
 		DA1C7E600F2B4C6D8E9A1B2C /* TripDetailModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TripDetailModel.swift; sourceTree = "<group>"; };
@@ -601,6 +603,7 @@
 				DAA817C72974387B00E2FBB7 /* TransiApp.swift */,
 				DACFD5D72EAD28DE009720B5 /* ContentView.swift */,
 				DA1C4A6E2F8F000100C0FFEE /* ChangelogView.swift */,
+				DA1C4A702F8F000100C0FFEE /* OfflineSetupView.swift */,
 				DAA817CD2974387C00E2FBB7 /* Transi.entitlements */,
 				DAA817CE2974387C00E2FBB7 /* Preview Content */,
 				DA8D2C052F4FA34200BA4245 /* Settings */,
@@ -1047,6 +1050,7 @@
 				DABD03222A0AF3BF00FD2C4B /* Binding.swift in Sources */,
 				DAA817C82974387B00E2FBB7 /* TransiApp.swift in Sources */,
 				DA1C4A6F2F8F000100C0FFEE /* ChangelogView.swift in Sources */,
+				DA1C4A712F8F000100C0FFEE /* OfflineSetupView.swift in Sources */,
 				DA7887F02B79235800BFFB4F /* VirtualTableController.swift in Sources */,
 				DAEF77B129744893008D66DE /* Stops.swift in Sources */,
 				DAAA10F82B7232D5001B1EDA /* NowIndicator.swift in Sources */,
