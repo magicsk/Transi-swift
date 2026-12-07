@@ -305,6 +305,32 @@ enum OfflineRoutingCheck {
             if !nowhere.isEmpty {
                 failures.append("point_unreachable: expected no journeys, got \(nowhere.count)")
             }
+
+            // Two points 300 m apart, north of Hronská, with a long walk limit: no ride beats the walk, so the search
+            // must not widen to hours of departures from the hundreds of stops in reach. The walk is all there is.
+            let neighbor = OfflineTripEnd.point(name: "Neighbor", gps: StopGps(lon: gps.lon, lat: gps.lat + 0.0027))
+            for (mode, walkMinutes) in [(ArrivalDeparture.departure, 30), (.departure, 60), (.arrival, 60)] {
+                let start = Date()
+                let pair = engine.planTrip(
+                    from: here, to: neighbor, date: contextDate, arrivalDeparture: mode, maxTransfers: maxTransfers,
+                    maxWalkDuration: walkMinutes, imhdStops: imhdStops
+                )
+                let later = engine.planTrip(
+                    from: here, to: neighbor, date: contextDate, arrivalDeparture: mode, maxTransfers: maxTransfers,
+                    maxWalkDuration: walkMinutes, imhdStops: imhdStops, continuing: true
+                )
+                let elapsedMs = Int(Date().timeIntervalSince(start) * 1000)
+                print("point_pair_\(mode)_\(walkMinutes): count=\(pair.count) later=\(later.count) elapsedMs=\(elapsedMs)")
+                if pair.count != 1 || pair.first?.parts?.count != 1 || pair.first?.parts?.first?.routeType != 64 {
+                    failures.append("point_pair_\(mode)_\(walkMinutes): expected only the whole walk, got \(pair.count)")
+                }
+                if !later.isEmpty {
+                    failures.append("point_pair_\(mode)_\(walkMinutes): a later page found \(later.count) journeys")
+                }
+                if elapsedMs > 1000 {
+                    fputs("WARN: point_pair_\(mode)_\(walkMinutes): elapsed \(elapsedMs)ms > 1000ms budget\n", stderr)
+                }
+            }
         }
 
         if !failures.isEmpty {
