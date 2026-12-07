@@ -154,8 +154,8 @@ enum OfflineRoutingCheck {
             let engine = OfflineRoutingEngine(scheduleDb: scheduleDb, baseDb: baseDb)
             let start = Date()
             let journeys: [Journey] = engine.planTrip(
-                fromName: check.from,
-                toName: check.to,
+                from: .stop(name: check.from),
+                to: .stop(name: check.to),
                 date: date,
                 arrivalDeparture: check.mode,
                 maxTransfers: maxTransfers,
@@ -238,8 +238,8 @@ enum OfflineRoutingCheck {
            let bound = parser.date(from: "2026-12-06T11:00:00+01:00"),
            !activeServiceIds(feed: "regional", on: bound, scheduleDb: scheduleDb).isEmpty {
             let page = OfflineRoutingEngine(scheduleDb: scheduleDb, baseDb: baseDb).planTrip(
-                fromName: "Hlavná stanica",
-                toName: "Bílkove Humence, Kostol",
+                from: .stop(name: "Hlavná stanica"),
+                to: .stop(name: "Bílkove Humence, Kostol"),
                 date: bound,
                 arrivalDeparture: .arrival,
                 maxTransfers: maxTransfers,
@@ -251,6 +251,59 @@ enum OfflineRoutingCheck {
             print("arrive_by_next_page: count=\(page.count)")
             if arrivals.isEmpty || arrivals.contains(where: { $0 <= bound }) {
                 failures.append("arrive_by_next_page: expected journeys arriving after \(bound), got \(arrivals)")
+            }
+        }
+
+        // A point, like the rider's location or a place: journeys walk from or to it, from or to every stop in
+        // reach, and a destination that close is also walked to.
+        if selected.isEmpty, let hronska = resolver.resolveStops(named: "Hronská").first {
+            let engine = OfflineRoutingEngine(scheduleDb: scheduleDb, baseDb: baseDb)
+            // About 170 m north of Hronská.
+            let gps = StopGps(lon: hronska.lon, lat: hronska.lat + 0.0015)
+            let here = OfflineTripEnd.point(name: "Current location", gps: gps)
+            func plan(
+                _ from: OfflineTripEnd, _ to: OfflineTripEnd, _ mode: ArrivalDeparture, continuing: Bool = false
+            ) -> [Journey] {
+                engine.planTrip(
+                    from: from, to: to, date: contextDate, arrivalDeparture: mode, maxTransfers: maxTransfers,
+                    maxWalkDuration: maxWalkDuration, imhdStops: imhdStops, continuing: continuing
+                )
+            }
+            let fromPoint = plan(here, .stop(name: "Most SNP"), .departure)
+            print("point_departure: count=\(fromPoint.count) lines=\(Set(fromPoint.flatMap { ($0.parts ?? []).compactMap(\.routeShortName) }).sorted())")
+            if fromPoint.isEmpty || !fromPoint.allSatisfy({ journey in
+                let first = journey.parts?.first
+                return first?.routeType == 64 && first?.startStopName == "Current location" && first?.startStopGps == gps
+                    && first?.startStopCode == nil && first.map { $0.endArrival.timeIntervalSince($0.startDeparture) >= 60 } == true
+            }) {
+                failures.append("point_departure: every journey must start with the walk from the point")
+            }
+            if fromPoint.contains(where: { $0.parts!.first!.startDeparture < contextDate }) {
+                failures.append("point_departure: a journey leaves the point before \(contextDate)")
+            }
+            let toPoint = plan(.stop(name: "Most SNP"), .point(name: "Home", gps: gps), .arrival)
+            print("point_arrival: count=\(toPoint.count)")
+            if toPoint.isEmpty || !toPoint.allSatisfy({
+                $0.parts?.last?.routeType == 64 && $0.parts?.last?.endStopName == "Home"
+                    && $0.parts?.last?.endStopGps == gps && $0.parts!.last!.endArrival <= contextDate
+            }) {
+                failures.append("point_arrival: every journey must end with the walk to the point by \(contextDate)")
+            }
+            let walkable = plan(here, .stop(name: "Hronská"), .departure)
+            let walkOnly = walkable.filter { $0.parts?.count == 1 && $0.parts?.first?.routeType == 64 }
+            print("point_walk: count=\(walkable.count) walkOnly=\(walkOnly.count)")
+            if walkOnly.count != 1 || walkOnly.first?.parts?.first?.startDeparture != contextDate
+                || walkOnly.first?.parts?.first?.endStopName.map({ $0.contains("Hronská") }) != true {
+                failures.append("point_walk: expected the whole way on foot, leaving now")
+            }
+            if plan(here, .stop(name: "Hronská"), .departure, continuing: true)
+                .contains(where: { $0.parts?.count == 1 && $0.parts?.first?.routeType == 64 }) {
+                failures.append("point_walk: a later page walks the whole way again")
+            }
+            // In a field in Austria, nowhere near a stop.
+            let nowhere = plan(.point(name: "Field", gps: StopGps(lon: 16.70, lat: 48.30)), .stop(name: "Most SNP"), .departure)
+            if !nowhere.isEmpty {
+                failures.append("point_unreachable: expected no journeys, got \(nowhere.count)")
             }
         }
 

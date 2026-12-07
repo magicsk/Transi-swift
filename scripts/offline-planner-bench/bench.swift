@@ -17,7 +17,7 @@ enum Bench {
         for q in queries {
             let engine = OfflineRoutingEngine(scheduleDb: scheduleDb, baseDb: baseDb)
             let start = Date()
-            let journeys = engine.planTrip(fromName: q["from"]!, toName: q["to"]!, date: parser.date(from: q["iso"]!)!,
+            let journeys = engine.planTrip(from: .stop(name: q["from"]!), to: .stop(name: q["to"]!), date: parser.date(from: q["iso"]!)!,
                                            arrivalDeparture: .departure, maxTransfers: 3, maxWalkDuration: 15, imhdStops: imhdStops)
             let ms = Int(Date().timeIntervalSince(start) * 1000)
             let js: [[String: Any]] = journeys.map { j in

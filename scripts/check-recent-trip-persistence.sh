@@ -19,6 +19,7 @@ exit
 // Swift regression checks
 struct Stop: Codable, Equatable { let id: Int }
 struct Trip: Codable, Equatable { let journey: [String] }
+struct StopGps: Codable, Equatable { let lon, lat: Double }
 enum ArrivalDeparture: String, Codable { case arrival, departure }
 
 let firstDate = Date(timeIntervalSinceReferenceDate: 800_000_000.25)
@@ -36,7 +37,8 @@ var searches = [
         arrivalDeparture: .arrival,
         arrivalDepartureDate: secondDate,
         arrivalDepartureCustomDate: true,
-        trip: Trip(journey: ["other search result"])
+        trip: Trip(journey: ["other search result"]),
+        location: StopGps(lon: 17.1, lat: 48.15)
     )
 ]
 searches[0].tripSavedAt = firstDate.addingTimeInterval(5)
@@ -45,7 +47,7 @@ searches[1].tripSavedAt = secondDate.addingTimeInterval(5)
 let encoder = JSONEncoder()
 let decoder = JSONDecoder()
 let restored = try decoder.decode([RecentTripSearch].self, from: encoder.encode(searches))
-assert(restored == searches, "Restart round-trip must preserve every result, search date and save date")
+assert(restored == searches, "Restart round-trip must preserve every result, search date, save date and location")
 
 let legacyJSON = Data("""
 [{"from":{"id":1},"to":{"id":2},"arrivalDeparture":"arrival",
@@ -53,7 +55,7 @@ let legacyJSON = Data("""
  {"from":{"id":2},"to":{"id":3}}]
 """.utf8)
 let legacy = try decoder.decode([RecentTripSearch].self, from: legacyJSON)
-assert(legacy.count == 2 && legacy.allSatisfy { $0.trip == nil && $0.tripSavedAt == nil },
+assert(legacy.count == 2 && legacy.allSatisfy { $0.trip == nil && $0.tripSavedAt == nil && $0.location == nil },
        "Legacy metadata without saved results must remain readable")
 assert(legacy[0].arrivalDepartureDate == firstDate && legacy[0].arrivalDeparture == .arrival
        && legacy[0].arrivalDepartureCustomDate, "Legacy custom search criteria must survive")
