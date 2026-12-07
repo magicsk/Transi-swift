@@ -161,7 +161,7 @@ enum OfflineRoutingCheck {
                 maxTransfers: maxTransfers,
                 maxWalkDuration: maxWalkDuration,
                 imhdStops: imhdStops
-            )
+            ) ?? []
             let elapsedMs = Int(Date().timeIntervalSince(start) * 1000)
             let allLines = Set(journeys.flatMap { ($0.parts ?? []).compactMap(\.routeShortName) })
             let firstDeparture = journeys.compactMap { $0.parts?.first?.startDeparture }.min()
@@ -246,7 +246,7 @@ enum OfflineRoutingCheck {
                 maxWalkDuration: maxWalkDuration,
                 imhdStops: imhdStops,
                 arrivingAfter: bound
-            )
+            ) ?? []
             let arrivals = page.compactMap { $0.parts?.last?.endArrival }
             print("arrive_by_next_page: count=\(page.count)")
             if arrivals.isEmpty || arrivals.contains(where: { $0 <= bound }) {
@@ -262,14 +262,15 @@ enum OfflineRoutingCheck {
             let gps = StopGps(lon: hronska.lon, lat: hronska.lat + 0.0015)
             let here = OfflineTripEnd.point(name: "Current location", gps: gps)
             func plan(
-                _ from: OfflineTripEnd, _ to: OfflineTripEnd, _ mode: ArrivalDeparture, continuing: Bool = false
-            ) -> [Journey] {
+                _ from: OfflineTripEnd, _ to: OfflineTripEnd, _ mode: ArrivalDeparture, continuing: Bool = false,
+                maxWalk: Int = maxWalkDuration
+            ) -> [Journey]? {
                 engine.planTrip(
                     from: from, to: to, date: contextDate, arrivalDeparture: mode, maxTransfers: maxTransfers,
-                    maxWalkDuration: maxWalkDuration, imhdStops: imhdStops, continuing: continuing
+                    maxWalkDuration: maxWalk, imhdStops: imhdStops, continuing: continuing
                 )
             }
-            let fromPoint = plan(here, .stop(name: "Most SNP"), .departure)
+            let fromPoint = plan(here, .stop(name: "Most SNP"), .departure) ?? []
             print("point_departure: count=\(fromPoint.count) lines=\(Set(fromPoint.flatMap { ($0.parts ?? []).compactMap(\.routeShortName) }).sorted())")
             if fromPoint.isEmpty || !fromPoint.allSatisfy({ journey in
                 let first = journey.parts?.first
@@ -281,7 +282,7 @@ enum OfflineRoutingCheck {
             if fromPoint.contains(where: { $0.parts!.first!.startDeparture < contextDate }) {
                 failures.append("point_departure: a journey leaves the point before \(contextDate)")
             }
-            let toPoint = plan(.stop(name: "Most SNP"), .point(name: "Home", gps: gps), .arrival)
+            let toPoint = plan(.stop(name: "Most SNP"), .point(name: "Home", gps: gps), .arrival) ?? []
             print("point_arrival: count=\(toPoint.count)")
             if toPoint.isEmpty || !toPoint.allSatisfy({
                 $0.parts?.last?.routeType == 64 && $0.parts?.last?.endStopName == "Home"
@@ -289,21 +290,27 @@ enum OfflineRoutingCheck {
             }) {
                 failures.append("point_arrival: every journey must end with the walk to the point by \(contextDate)")
             }
-            let walkable = plan(here, .stop(name: "Hronská"), .departure)
+            let walkable = plan(here, .stop(name: "Hronská"), .departure) ?? []
             let walkOnly = walkable.filter { $0.parts?.count == 1 && $0.parts?.first?.routeType == 64 }
             print("point_walk: count=\(walkable.count) walkOnly=\(walkOnly.count)")
             if walkOnly.count != 1 || walkOnly.first?.parts?.first?.startDeparture != contextDate
                 || walkOnly.first?.parts?.first?.endStopName.map({ $0.contains("Hronská") }) != true {
                 failures.append("point_walk: expected the whole way on foot, leaving now")
             }
-            if plan(here, .stop(name: "Hronská"), .departure, continuing: true)
+            if (plan(here, .stop(name: "Hronská"), .departure, continuing: true) ?? [])
                 .contains(where: { $0.parts?.count == 1 && $0.parts?.first?.routeType == 64 }) {
                 failures.append("point_walk: a later page walks the whole way again")
             }
-            // In a field in Austria, nowhere near a stop.
-            let nowhere = plan(.point(name: "Field", gps: StopGps(lon: 16.70, lat: 48.30)), .stop(name: "Most SNP"), .departure)
-            if !nowhere.isEmpty {
-                failures.append("point_unreachable: expected no journeys, got \(nowhere.count)")
+            // In a field in Austria, nowhere near a stop, or with no walking at all: the app asks another planner, as
+            // it does when our server can't plan the trip.
+            if let nowhere = plan(.point(name: "Field", gps: StopGps(lon: 16.70, lat: 48.30)), .stop(name: "Most SNP"), .departure) {
+                failures.append("point_unreachable: expected no plan, got \(nowhere.count) journeys")
+            }
+            if let noWalk = plan(here, .stop(name: "Most SNP"), .departure, maxWalk: 0) {
+                failures.append("point_no_walk: expected no plan, got \(noWalk.count) journeys")
+            }
+            if let unknown = plan(.stop(name: "No such stop anywhere"), .stop(name: "Most SNP"), .departure) {
+                failures.append("unknown_stop: expected no plan, got \(unknown.count) journeys")
             }
 
             // Two points 300 m apart, north of Hronská, with a long walk limit: no ride beats the walk, so the search
@@ -314,11 +321,11 @@ enum OfflineRoutingCheck {
                 let pair = engine.planTrip(
                     from: here, to: neighbor, date: contextDate, arrivalDeparture: mode, maxTransfers: maxTransfers,
                     maxWalkDuration: walkMinutes, imhdStops: imhdStops
-                )
+                ) ?? []
                 let later = engine.planTrip(
                     from: here, to: neighbor, date: contextDate, arrivalDeparture: mode, maxTransfers: maxTransfers,
                     maxWalkDuration: walkMinutes, imhdStops: imhdStops, continuing: true
-                )
+                ) ?? []
                 let elapsedMs = Int(Date().timeIntervalSince(start) * 1000)
                 print("point_pair_\(mode)_\(walkMinutes): count=\(pair.count) later=\(later.count) elapsedMs=\(elapsedMs)")
                 if pair.count != 1 || pair.first?.parts?.count != 1 || pair.first?.parts?.first?.routeType != 64 {
