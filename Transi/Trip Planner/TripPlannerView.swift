@@ -55,18 +55,18 @@ struct TripPlannerView: View {
                     ScheduledTripsButton { showScheduledTrips = true }
                     ZStack {
                         VStack(spacing: .zero) {
-                            if tripPlannerController.recentSearches.count > 1 {
-                                recentSearchIndicator
-                            }
-
                             if tripPlannerController.recentSearches.isEmpty {
-                                currentTripResults
+                                newTripPage
                             } else {
+                                recentSearchIndicator
+                                // The recent searches, oldest first, then the New trip page.
                                 TabView(selection: selectedSearchID) {
                                     ForEach(pagedSearches) { search in
                                         tripResults(for: search)
                                             .tag(search.id)
                                     }
+                                    newTripPage
+                                        .tag(Self.newTripID)
                                 }
                                 .tabViewStyle(PageTabViewStyle(indexDisplayMode: .never))
                             }
@@ -187,10 +187,23 @@ struct TripPlannerView: View {
         Array(tripPlannerController.recentSearches.reversed())
     }
 
-    private var selectedSearchID: Binding<RecentTripSearch.ID> {
+    /// The New trip page's tag, which no search has.
+    private static let newTripID = "new-trip"
+
+    /// The page of the search in the fields, or the New trip page while they hold none of the recent searches.
+    private var selectedPageID: String {
+        let id = currentSearchID
+        return tripPlannerController.recentSearches.contains { $0.id == id } ? id : Self.newTripID
+    }
+
+    private var selectedSearchID: Binding<String> {
         Binding {
-            currentSearchID
+            selectedPageID
         } set: { id in
+            if id == Self.newTripID {
+                tripPlannerController.startNewTrip()
+                return
+            }
             guard let search = tripPlannerController.recentSearches.first(where: {
                 $0.id == id
             }) else { return }
@@ -199,25 +212,53 @@ struct TripPlannerView: View {
     }
 
     private var recentSearchIndicator: some View {
-        HStack(spacing: 7.0) {
-            ForEach(pagedSearches) { search in
+        let selected = selectedPageID
+        return HStack(spacing: 7.0) {
+            ForEach(pagedSearches.map(\.id) + [Self.newTripID], id: \.self) { id in
                 Capsule()
-                    .fill(search.id == currentSearchID ? Color.accentColor : Color.secondary)
-                    .opacity(search.id == currentSearchID ? 1.0 : 0.3)
-                    .frame(width: search.id == currentSearchID ? 16.0 : 6.0, height: 6.0)
+                    .fill(id == selected ? Color.accentColor : Color.secondary)
+                    .opacity(id == selected ? 1.0 : 0.3)
+                    .frame(width: id == selected ? 16.0 : 6.0, height: 6.0)
             }
         }
         .padding(.vertical, 7.0)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
-            "Recent search \(currentSearchIndex + 1) of \(tripPlannerController.recentSearches.count)"
+            selected == Self.newTripID
+                ? Text("New trip, page \(pagedSearches.count + 1) of \(pagedSearches.count + 1)")
+                : Text("Recent search, page \(currentSearchIndex + 1) of \(pagedSearches.count + 1)")
         )
+        .accessibilityHint("Swipe the results left or right to switch")
     }
 
     private var currentSearchIndex: Int {
         pagedSearches.firstIndex(where: {
             $0.id == currentSearchID
         }) ?? 0
+    }
+
+    /// The last page: a destination to pick, or the search started from it until it is a recent one.
+    @ViewBuilder
+    private var newTripPage: some View {
+        if tripPlannerController.to.name?.isEmpty == false {
+            currentTripResults
+        } else {
+            VStack(spacing: 6.0) {
+                Image(systemName: "mappin.and.ellipse")
+                    .font(.system(size: 72.0, weight: .light))
+                    .foregroundColor(.tertiaryLabel)
+                    .padding(.bottom, 6.0)
+                    .accessibilityHidden(true)
+                Text("Where to?")
+                    .font(.title2.bold())
+                    .accessibilityAddTraits(.isHeader)
+                Text("Pick a destination to see your connections.")
+                    .foregroundColor(.secondaryLabel)
+                    .multilineTextAlignment(.center)
+            }
+            .padding(.horizontal, 32.0)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
     }
 
     @ViewBuilder

@@ -145,6 +145,7 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
 
     override init() {
         super.init()
+        startNewTrip()
         loadSavedTrip()
     }
 
@@ -974,6 +975,29 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
         searchGenerationLock.withLock { generation == searchGeneration }
     }
 
+    /// The New trip page: from the start chosen in Settings, to a destination still to pick, leaving now.
+    func startNewTrip() {
+        _ = generation(for: .initial)
+        from = Self.newTripStart
+        to = .empty
+        arrivalDeparture = .departure
+        arrivalDepartureDate = Date()
+        arrivalDepartureCustomDate = false
+        restoredNowSearch = false
+        trip = Trip()
+        loading = false
+        loadingMore = false
+        error = nil
+        stopsInPlace = (nil, nil)
+    }
+
+    /// The current location once there is one.
+    private static var newTripStart: Stop {
+        // Without a location yet, the first fix fills it in.
+        return LocationProvider.lastLocation == nil ? .empty : .actualLocation
+    }
+
+    /// Loads the recent searches, without the results kept for less long than the setting.
     func loadSavedTrip() {
         let generation = searchGenerationLock.withLock { searchGeneration }
         recentSearchQueue.async {
@@ -993,42 +1017,17 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
             }
             let savedCacheID = defaults.string(forKey: Stored.tripSearchID)
             let legacySavedAt = Date(timeIntervalSince1970: defaults.double(forKey: Stored.tripSearchTimestamp))
-            let legacyTrip = canRestore(legacySavedAt)
-                ? defaults.retrieve(object: Trip.self, forKey: Stored.trip) : nil
             if let index = searches.firstIndex(where: { $0.cacheID == savedCacheID }),
-                searches[index].tripSavedAt == nil, let legacyTrip
+                searches[index].tripSavedAt == nil, canRestore(legacySavedAt),
+                let legacyTrip = defaults.retrieve(object: Trip.self, forKey: Stored.trip)
             {
                 searches[index].trip = legacyTrip
                 searches[index].tripSavedAt = legacySavedAt
             }
-            let restoredSearch = searches.first(where: { $0.cacheID == savedCacheID }) ?? searches.first
             let savedSearches = searches
             DispatchQueue.main.async {
                 guard self.isCurrentSearch(generation) else { return }
                 self.recentSearches = savedSearches
-                guard self.to == .empty,
-                    self.from == .empty || self.from == .actualLocation
-                else { return }
-                if let restoredSearch {
-                    self.from = restoredSearch.from
-                    self.to = restoredSearch.to
-                    self.arrivalDeparture = restoredSearch.arrivalDeparture
-                    if restoredSearch.trip == nil && !restoredSearch.arrivalDepartureCustomDate {
-                        // Its results expired: nothing to show a past time for, so it reads "Now" again.
-                        self.arrivalDepartureDate = Date()
-                        self.arrivalDepartureCustomDate = false
-                        self.restoredNowSearch = false
-                    } else {
-                        self.arrivalDepartureDate = restoredSearch.arrivalDepartureDate
-                        self.arrivalDepartureCustomDate = true
-                        self.restoredNowSearch = !restoredSearch.arrivalDepartureCustomDate
-                        self.searchRanAt = restoredSearch.arrivalDepartureDate
-                    }
-                    self.trip = restoredSearch.trip ?? Trip()
-                } else if let legacyTrip {
-                    self.trip = legacyTrip
-                }
-                self.preparePagination(for: self.trip)
             }
         }
     }
