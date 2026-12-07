@@ -98,9 +98,8 @@ func fetchBApi<T: Decodable & Sendable>(
     if let timeout { request.timeoutInterval = timeout }
     request.setValue(S_USER_AGENT, forHTTPHeaderField: "User-Agent")
     request.setValue(GlobalController.bApiKey, forHTTPHeaderField: "x-api-key")
-    request.setValue(GlobalController.getSessionToken(), forHTTPHeaderField: "x-session")
 
-    fetchData(request: request, type: type, completion: completion)
+    fetchWithSession(request: request, type: type, completion: completion)
 }
 
 func fetchRApiPost<T: Decodable & Sendable>(
@@ -113,10 +112,29 @@ func fetchRApiPost<T: Decodable & Sendable>(
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
     request.setValue(S_USER_AGENT, forHTTPHeaderField: "User-Agent")
     request.setValue(GlobalController.rApiKey, forHTTPHeaderField: "x-api-key")
-    request.setValue(GlobalController.getSessionToken(), forHTTPHeaderField: "x-session")
     request.httpBody = jsonBody
 
-    fetchData(request: request, type: type, completion: completion)
+    fetchWithSession(request: request, type: type, completion: completion)
+}
+
+/// Sends `request` in the B-API session, which can block up to 10 s while one starts, so call it off the main thread.
+private func fetchWithSession<T: Decodable & Sendable>(
+    request: URLRequest, type: T.Type, completion: @escaping (Result<T, Error>) -> Void
+) {
+    var request = request
+    let session = GlobalController.getSessionToken()
+    request.setValue(session, forHTTPHeaderField: "x-session")
+    fetchData(request: request, type: type) { result in
+        // ponytail: the server rejects an expired session like a bad request, so a reply it refused drops the session
+        // that request used and the next request starts a new one; check the status code if that ever drops good
+        // sessions. Without a session there is none to drop, and clearing it would wake a startup still in flight.
+        if case let .failure(error) = result, !(error is URLError), !session.isEmpty,
+            GlobalController.sessionToken == session
+        {
+            GlobalController.sessionToken = ""
+        }
+        completion(result)
+    }
 }
 
 func fetchIApi<T: Decodable & Sendable>(

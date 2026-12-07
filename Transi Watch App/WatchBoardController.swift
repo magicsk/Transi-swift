@@ -353,9 +353,8 @@ final class WatchBoardController: ObservableObject {
             let endpoint = "/mobile/v1/station/\(stationId)/timetable/\(actualDateString())/\(minutes)/1"
             // Off the main thread: the request waits up to 10 s for a session token.
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-                let session = GlobalController.getSessionToken()
                 // Without a session the server refuses; the next load, on the next tick, tries to start one again.
-                guard !session.isEmpty else {
+                guard !GlobalController.getSessionToken().isEmpty else {
                     return DispatchQueue.main.async {
                         guard let self, id == self.loadID else { return }
                         self.nextLoad = .distantPast
@@ -370,13 +369,8 @@ final class WatchBoardController: ObservableObject {
                             let now = Date().timeIntervalSince1970
                             self.regional = liveRegionalDepartures(response, at: stop, now: now)
                         }
-                    case let .failure(error):
-                        // ponytail: the server rejects an expired session like a bad request, so a reply it refused
-                        // drops the session that request used and the next load starts a new one; check the status
-                        // code if that ever drops good sessions.
-                        if !(error is URLError), GlobalController.sessionToken == session {
-                            GlobalController.sessionToken = ""
-                        }
+                    case .failure:
+                        // A refused session is dropped by fetchBApi, so the next load starts a new one.
                         if id == self.loadID { self.nextLoad = .distantPast }
                     }
                     // Failed, its last rows stay until the next tick retries: as on the iPhone, it only adds IDS BK's

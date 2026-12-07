@@ -531,7 +531,10 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
                                     #if DEBUG
                                 print("rApi empty, retrying with 8 hours...")
                                 #endif
-                                    fetchRApi(body: newBody, isRetry: true)
+                                    // This completion runs on main, and fetchRApiPost may wait for the session token.
+                                    DispatchQueue.global(qos: .userInitiated).async {
+                                        fetchRApi(body: newBody, isRetry: true)
+                                    }
                                     return
                                 }
                             }
