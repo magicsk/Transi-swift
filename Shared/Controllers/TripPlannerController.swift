@@ -114,6 +114,9 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
     private var onlineAsked = false
     /// Every online planner request of the current search failed, as without a connection.
     private var onlineFailed = false
+    /// The start the New trip page filled in; while From still has it and no destination is picked, the page is
+    /// untouched and follows the setting.
+    private var newTripFrom: Stop?
 
     private static func iApiFormatter(_ format: String) -> DateFormatter {
         let formatter = DateFormatter()
@@ -979,6 +982,7 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
     func startNewTrip() {
         _ = generation(for: .initial)
         from = Self.newTripStart
+        newTripFrom = from
         to = .empty
         arrivalDeparture = .departure
         arrivalDepartureDate = Date()
@@ -991,8 +995,23 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
         stopsInPlace = (nil, nil)
     }
 
-    /// The current location once there is one.
+    /// The untouched New trip page's start, after the setting or the favorites changed. A page with a destination or
+    /// another start picked keeps them; the first location fix fills in a start still waiting for one.
+    func newTripStartChanged() {
+        guard to == .empty, from == newTripFrom || newTripFrom == .empty && from == .actualLocation else { return }
+        from = Self.newTripStart
+        newTripFrom = from
+    }
+
+    /// The favorite stop chosen in Settings while it is one, else the current location once there is one. Settings
+    /// lists the same stops.
     private static var newTripStart: Stop {
+        let id = UserDefaults.standard.integer(forKey: Stored.tripStartStopId)
+        if id > 0, GlobalController.stopsListProvider.favoriteStopIds.contains(id),
+            let stop = GlobalController.stopsListProvider.unmodifiedStops.first(where: { $0.id == id && $0.stationId != nil })
+        {
+            return stop
+        }
         // Without a location yet, the first fix fills it in.
         return LocationProvider.lastLocation == nil ? .empty : .actualLocation
     }

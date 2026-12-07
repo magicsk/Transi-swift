@@ -26,6 +26,7 @@ struct SettingsView: View {
     @AppStorage(Stored.tripMaxTransfers) var tripMaxTransfers = 3
     @AppStorage(Stored.tripMinChangeDuration) var tripMinChangeDuration = 1
     @AppStorage(Stored.tripSaveDuration) var tripSaveDuration = 24
+    @AppStorage(Stored.tripStartStopId) var tripStartStopId = Stop.actualLocation.id
     @AppStorage(Stored.offlineTripPlanner) var offlineTripPlanner = false
     @AppStorage(Stored.timetableAllowCellularUpdates) var allowCellularDatabaseUpdates = false
     @AppStorage(Stored.magicApiUrlOverride) var magicApiUrlOverride = ""
@@ -177,8 +178,31 @@ struct SettingsView: View {
 
     // MARK: - Trip Planner
 
+    /// The favorite stops a trip can be planned from, in the favorites' order.
+    private var favoriteStartStops: [Stop] {
+        stopsListProvider.favoriteStopIds.compactMap { id in
+            stopsListProvider.unmodifiedStops.first { $0.id == id && $0.stationId != nil }
+        }
+    }
+
+    /// The current location when the chosen stop is no longer a favorite.
+    private var tripStart: Binding<Int> {
+        Binding {
+            favoriteStartStops.contains { $0.id == tripStartStopId } ? tripStartStopId : Stop.actualLocation.id
+        } set: {
+            tripStartStopId = $0
+            GlobalController.tripPlanner.newTripStartChanged()
+        }
+    }
+
     private var tripPlannerSection: some View {
-        Section("Trip planner") {
+        Section {
+            Picker("Start new trips from", selection: tripStart) {
+                Text("Current location").tag(Stop.actualLocation.id)
+                ForEach(favoriteStartStops) { stop in
+                    Text(stop.name ?? "").tag(stop.id)
+                }
+            }
             Stepper("Max walking: \(tripMaxWalkDuration) min", value: $tripMaxWalkDuration, in: 0...60)
             Stepper("Max transfers: \(tripMaxTransfers)", value: $tripMaxTransfers, in: 0...10)
             Stepper("Min time to change: \(tripMinChangeDuration) min", value: $tripMinChangeDuration, in: 0...15)
@@ -191,6 +215,12 @@ struct SettingsView: View {
                 Text("For a day").tag(24)
                 Text("For a week").tag(168)
                 Text("Forever").tag(-1)
+            }
+        } header: {
+            Text("Trip planner")
+        } footer: {
+            if favoriteStartStops.isEmpty {
+                Text("Add a favorite stop to start new trips from it.")
             }
         }
     }

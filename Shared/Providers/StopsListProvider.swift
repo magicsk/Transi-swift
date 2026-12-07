@@ -196,6 +196,8 @@ class StopsListProvider: ObservableObject {
         favoriteStopIds = ids
         UserDefaults.standard.set(ids, forKey: Stored.favoriteStopIds)
         UserDefaults.standard.set(updatedAt, forKey: Stored.favoriteStopIdsUpdatedAt)
+        // The favorite new trips start from may be gone.
+        GlobalController.tripPlanner.newTripStartChanged()
     }
 
     func getStopIdFromName(_ stopName: String) -> Int? {

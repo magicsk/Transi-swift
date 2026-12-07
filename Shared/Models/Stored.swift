@@ -18,6 +18,8 @@ struct Stored {
     static let tripMaxWalkDuration = "trip_max_walk_duration"
     static let tripMaxTransfers = "trip_max_transfers"
     static let tripMinChangeDuration = "trip_min_change_duration"
+    /// The favorite stop new trips start from; any other id starts them from the current location.
+    static let tripStartStopId = "trip_start_stop_id"
     static let displaySocketStatus = "display_socket_status"
     static let displayClockOnTable = "display_table_clock"
     static let liveActivitiesSounds = "live_activities_sounds"

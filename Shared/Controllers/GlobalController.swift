@@ -171,6 +171,7 @@ struct GlobalController {
             Stored.tripSaveDuration: 24,
             Stored.tripMaxTransfers: 3,
             Stored.tripMinChangeDuration: 1,
+            Stored.tripStartStopId: Stop.actualLocation.id,
             Stored.tripMaxWalkDuration: 15,
             Stored.liveActivitiesSounds: true,
             Stored.offlineTimetables: false,
