@@ -41,9 +41,14 @@ class VirtualTableController: ObservableObject {
     private var updaterRegionalConnections: Timer.TimerPublisher?
     private var updaterRegionalConnectionsSubscription: AnyCancellable?
     private var cancellables = Set<AnyCancellable>()
-    private var reconnect: Bool = false
+    /// Set while `disconnect(reconnect: true)` leaves the board to subscribe it again. Main thread.
+    private var resubscribing = false
+    /// Starts the connection over if it isn't up 10 s after `connect()`. Set on the main thread.
+    private var connectCheck: DispatchWorkItem?
     /// Whether the board waits for its first departures since it subscribed, which the log notes. Main thread.
     private var awaitsFirstTabs = false
+    /// When the server last pinged or the board joined. Main thread.
+    private var lastHeard = Date.distantPast
     private var loadedStatus: Int = 0
     private var expandedConnectionId: String? = nil
     private let connectionsProcessingQueue = DispatchQueue(
@@ -109,6 +114,7 @@ class VirtualTableController: ObservableObject {
         updater = Timer.publish(every: 10, on: .main, in: .common)
         updaterSubscription = updater?.autoconnect().sink(receiveValue: { [weak self] _ in
             self?.updateConnections()
+            self?.reconnectIfSilent()
         })
 
         updaterRegionalConnections = Timer.publish(every: 50, on: .main, in: .common)
@@ -183,9 +189,10 @@ class VirtualTableController: ObservableObject {
         let minutes =
             calendar.component(.hour, from: now) * 60 + calendar.component(.minute, from: now)
 
+        // As on the watch: a stalled request would hold the board's "no departures" past the next refresh.
         fetchBApi(
             endpoint: "/mobile/v1/station/\(stationId)/timetable/\(dateString)/\(minutes)/1",
-            type: RegionalConnectionsResponse.self
+            type: RegionalConnectionsResponse.self, timeout: 15
         ) { [weak self] result in
             // A reply for the stop shown before a switch would land on the new stop's board.
             guard let self = self, self.currentStop.id == stop.id else { return }
@@ -286,45 +293,90 @@ class VirtualTableController: ObservableObject {
         }
     }
 
+    /// Main thread.
     func connect() {
+        // The board is live only in front, and `.active` connects it again. A late reply or a stop change in the
+        // background would otherwise open a connection that the suspended app can't keep.
+        guard GlobalController.appState.phase != .background else { return }
         Logger.board.notice(
             "Connect at stop \(self.currentStop.id, privacy: .public) while \(self.socket.status.description, privacy: .public)"
         )
         // Back from the background the last board is stale until fresh data arrives, or for good while offline.
         updateConnections()
         if socket.status == .connected {
-            #if DEBUG
-            print("Socket already connected, requesting fresh data...")
-            #endif
             self.socket.emit("tabStart", [self.currentStop.id, "*"] as [Any])
             self.socket.emit("infoStart")
             self.startUpdater()
-        } else if socket.status == .connecting {
-            #if DEBUG
-            print("Socket is connecting, will request data on connect event...")
-            #endif
-        } else {
-            #if DEBUG
-            print("Socket not connected, attempting to connect...")
-            #endif
+            return
+        }
+        if socket.status != .connecting {
             socket.connect()
         }
+        checkConnectedSoon()
     }
 
+    /// The server pings every 30 s, so a longer silence means the connection died without a word, which Socket.IO's
+    /// own check can take up to 100 s to notice. Main thread.
+    private func reconnectIfSilent() {
+        // ponytail: 30 s is the pingInterval the server's handshake gives today; read it from the handshake if it
+        // ever changes.
+        guard socket.status == .connected, Date().timeIntervalSince(lastHeard) > 40 else { return }
+        Logger.board.notice("Nothing from the server for 40 s, reconnecting")
+        lastHeard = Date()
+        manager.reconnect()
+    }
+
+    /// A connection the network dropped unnoticed, or a subscription the server refused, leaves the socket connecting
+    /// until Socket.IO's ping check, up to about a minute: starts it over if it isn't up in 10 s. Main thread.
+    private func checkConnectedSoon() {
+        guard connectCheck == nil, GlobalController.appState.phase != .background else { return }
+        let check = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.connectCheck = nil
+            guard self.socket.status != .connected, GlobalController.appState.phase != .background else { return }
+            Logger.board.notice(
+                "Still \(self.socket.status.description, privacy: .public) after 10 s, connection \(self.manager.status.description, privacy: .public)"
+            )
+            // A new connection subscribes the connecting socket as it opens.
+            if self.socket.status == .connecting {
+                switch self.manager.status {
+                // The subscription hangs on an open connection, so the connection is dead.
+                case .connected: self.manager.reconnect()
+                // A handshake still running, on a slow network or in Socket.IO's own retries: let it finish.
+                case .connecting: break
+                // Nothing is trying, as when a handshake failed after the app left in the middle of Socket.IO's
+                // retries: those stop for good then.
+                default: self.manager.connect()
+                }
+            }
+            self.connect()
+        }
+        connectCheck = check
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10, execute: check)
+    }
+
+    /// Main thread. With `reconnect`, subscribes the board again, as for another stop; without, closes the connection
+    /// as the app leaves the board.
     func disconnect(reconnect: Bool = false) {
         Logger.board.notice(
             "Disconnect (reconnect: \(reconnect, privacy: .public)) while \(self.socket.status.description, privacy: .public)"
         )
-        if socket.status == .disconnected || socket.status == .notConnected {
-            if reconnect {
-                self.connect()
-            }
+        guard reconnect else {
+            // The whole connection, not just the subscription: a suspended app can't answer the server's pings, so
+            // the server drops it, and back in front the old one would hang until Socket.IO noticed.
+            connectCheck?.cancel()
+            connectCheck = nil
+            manager.disconnect()
             return
         }
-        // A socket still connecting subscribes to the current stop on cack anyway. Dropping it mid-handshake
-        // stalls the watch's long-polling engine until the ping times out, about 50 s.
-        if reconnect && socket.status == .connecting { return }
-        self.reconnect = reconnect
+        if socket.status == .disconnected || socket.status == .notConnected {
+            self.connect()
+            return
+        }
+        // A socket still connecting subscribes to the current stop on cack anyway.
+        if socket.status == .connecting { return }
+        // Leaving the namespace reconnects on `.disconnect`.
+        resubscribing = true
         socket.disconnect()
     }
 
@@ -338,14 +390,23 @@ class VirtualTableController: ObservableObject {
                 if connectionStatus != .connected {
                     self.socketStatus = connectionStatus
                 }
+                // Socket.IO reconnecting on its own after the connection dropped.
+                if connectionStatus == .connecting { self.checkConnectedSoon() }
             }
         }
 
         socket.on(clientEvent: .connect) { [weak self] _, _ in
             guard let self = self else { return }
             DispatchQueue.main.async { [weak self] in
+                self?.connectCheck?.cancel()
+                self?.connectCheck = nil
+                self?.lastHeard = Date()
                 self?.startUpdater()
             }
+        }
+
+        socket.on(clientEvent: .ping) { [weak self] _, _ in
+            DispatchQueue.main.async { self?.lastHeard = Date() }
         }
 
         socket.on(clientEvent: .disconnect) { [weak self] data, _ in
@@ -359,10 +420,11 @@ class VirtualTableController: ObservableObject {
                 self.updaterRegionalConnectionsSubscription?.cancel()
                 self.updaterRegionalConnectionsSubscription = nil
                 self.updaterRegionalConnections = nil
-                if self.reconnect {
-                    self.reconnect = false
-                    self.connect()
-                }
+                // Our own resubscribe at once; the server dropping the subscription after a second, so a server that
+                // keeps dropping it isn't asked again in a tight loop. In the background `connect()` waits.
+                let delay: TimeInterval = self.resubscribing ? 0 : 1
+                self.resubscribing = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in self?.connect() }
             }
         }
 

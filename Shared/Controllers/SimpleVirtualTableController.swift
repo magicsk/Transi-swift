@@ -29,7 +29,9 @@ class SimpleVirtualTableController: ObservableObject {
     private var updaterSubscription: AnyCancellable?
     private var updaterRegionalConnections: Timer.TimerPublisher?
     private var updaterRegionalConnectionsSubscription: AnyCancellable?
-    private var reconnect: Bool = false
+    /// Set by `disconnect()` until the next `connect()`: nobody follows this board, so a dropped subscription stays
+    /// dropped.
+    private var closed = false
     private let connectionsProcessingQueue = DispatchQueue(
         label: "eu.magicsk.transi.simpleConnectionsProcessingQueue")
 
@@ -154,9 +156,10 @@ class SimpleVirtualTableController: ObservableObject {
         let now = Date()
         let minutes = calendar.component(.hour, from: now) * 60 + calendar.component(.minute, from: now)
 
+        // As on the watch: a stalled request would hold the board's "no departures" past the next refresh.
         fetchBApi(
             endpoint: "/mobile/v1/station/\(stationId)/timetable/\(dateString)/\(minutes)/1",
-            type: RegionalConnectionsResponse.self
+            type: RegionalConnectionsResponse.self, timeout: 15
         ) { [weak self] result in
             guard let self = self else { return }
             switch result {
@@ -283,6 +286,7 @@ class SimpleVirtualTableController: ObservableObject {
         #if DEBUG
         print("atempting to connect... \(currentStop)")
         #endif
+        closed = false
         if socket.status == .connected {
             socket.emit("tabStart", [currentStop, "*"] as [Any])
             socket.emit("infoStart")
@@ -293,15 +297,17 @@ class SimpleVirtualTableController: ObservableObject {
     }
 
     func disconnect(reconnect: Bool = false) {
-        if socket.status == .disconnected || socket.status == .notConnected {
-            if reconnect {
-                connect()
-            } else {
-                stopUpdater()
-            }
+        guard reconnect else {
+            // The whole connection: each board has its own, and one left open keeps answering the server's pings.
+            closed = true
+            stopUpdater()
+            manager.disconnect()
             return
         }
-        self.reconnect = reconnect
+        if socket.status == .disconnected || socket.status == .notConnected {
+            connect()
+            return
+        }
         socket.disconnect()
     }
 
@@ -335,9 +341,13 @@ class SimpleVirtualTableController: ObservableObject {
                 self?.internalRegionalConnections = [Connection]()
             }
             self.connected = false
-            if self.reconnect {
-                self.reconnect = false
-                self.connect()
+            // The server dropped the subscription of a board that's still followed: subscribe again after a second,
+            // so a server that keeps dropping it isn't asked again in a tight loop.
+            if !self.closed {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+                    guard let self, !self.closed else { return }
+                    self.connect()
+                }
             } else {
                 self.stopUpdater()
             }
