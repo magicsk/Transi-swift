@@ -7,8 +7,30 @@
 
 import Combine
 import CoreLocation
+import OSLog
 import SocketIO
 import SwiftUI
+
+/// Socket.IO's own connection steps in the unified log, without its per-packet lines.
+final class SocketIOLog: SocketLogger {
+    static let shared = SocketIOLog()
+    var log = true
+
+    func log(_ message: @autoclosure () -> String, type: String) {
+        // The manager and the engine report how the connection opens, drops and comes back; the rest is per packet,
+        // or repeats "Trying to reconnect" and "Starting engine" every second while offline.
+        guard type == "SocketManager" || type == "SocketEngine" else { return }
+        let message = message()
+        let skipped = ["Got message", "Got binary", "Writing", "Scheduling reconnect", "Handshaking"]
+        guard !skipped.contains(where: message.hasPrefix) else { return }
+        Logger.board.notice("\(type, privacy: .public): \(message, privacy: .public)")
+    }
+
+    func error(_ message: @autoclosure () -> String, type: String) {
+        let message = message()
+        Logger.board.error("\(type, privacy: .public): \(message, privacy: .public)")
+    }
+}
 
 class VirtualTableController: ObservableObject {
     private let manager: SocketManager
@@ -20,6 +42,8 @@ class VirtualTableController: ObservableObject {
     private var updaterRegionalConnectionsSubscription: AnyCancellable?
     private var cancellables = Set<AnyCancellable>()
     private var reconnect: Bool = false
+    /// Whether the board waits for its first departures since it subscribed, which the log notes. Main thread.
+    private var awaitsFirstTabs = false
     private var loadedStatus: Int = 0
     private var expandedConnectionId: String? = nil
     private let connectionsProcessingQueue = DispatchQueue(
@@ -62,7 +86,7 @@ class VirtualTableController: ObservableObject {
             config: [
                 .path("/rt/sio2"),
                 .version(.three),
-                .log(false),
+                .logger(SocketIOLog.shared),
                 .reconnects(true),
                 .reconnectAttempts(-1),
                 .reconnectWaitMax(1),
@@ -255,6 +279,7 @@ class VirtualTableController: ObservableObject {
                         self.connectionsEmpty = isEmpty
                     }
                 } else {
+                    Logger.board.notice("Board updated while \(self.socket.status.description, privacy: .public)")
                     self.disconnect(reconnect: true)
                 }
             }
@@ -262,6 +287,9 @@ class VirtualTableController: ObservableObject {
     }
 
     func connect() {
+        Logger.board.notice(
+            "Connect at stop \(self.currentStop.id, privacy: .public) while \(self.socket.status.description, privacy: .public)"
+        )
         // Back from the background the last board is stale until fresh data arrives, or for good while offline.
         updateConnections()
         if socket.status == .connected {
@@ -284,6 +312,9 @@ class VirtualTableController: ObservableObject {
     }
 
     func disconnect(reconnect: Bool = false) {
+        Logger.board.notice(
+            "Disconnect (reconnect: \(reconnect, privacy: .public)) while \(self.socket.status.description, privacy: .public)"
+        )
         if socket.status == .disconnected || socket.status == .notConnected {
             if reconnect {
                 self.connect()
@@ -303,9 +334,7 @@ class VirtualTableController: ObservableObject {
             let connectionStatus = self.socket.status
             DispatchQueue.main.async { [weak self] in
                 guard let self = self else { return }
-                #if DEBUG
-                print(connectionStatus.description)
-                #endif
+                Logger.board.notice("Socket \(connectionStatus.description, privacy: .public)")
                 if connectionStatus != .connected {
                     self.socketStatus = connectionStatus
                 }
@@ -314,16 +343,14 @@ class VirtualTableController: ObservableObject {
 
         socket.on(clientEvent: .connect) { [weak self] _, _ in
             guard let self = self else { return }
-            #if DEBUG
-            print("connect")
-            #endif
             DispatchQueue.main.async { [weak self] in
                 self?.startUpdater()
             }
         }
 
-        socket.on(clientEvent: .disconnect) { [weak self] _, _ in
+        socket.on(clientEvent: .disconnect) { [weak self] data, _ in
             guard let self = self else { return }
+            Logger.board.notice("Left the board: \(String(describing: data.first ?? ""), privacy: .public)")
             DispatchQueue.main.async { [weak self] in
                 guard let self = self else { return }
                 self.connected = false
@@ -339,11 +366,14 @@ class VirtualTableController: ObservableObject {
             }
         }
 
+        socket.on(clientEvent: .reconnect) { data, _ in
+            Logger.board.notice("Reconnecting: \(String(describing: data.first ?? ""), privacy: .public)")
+        }
+
         socket.on("cack") { [weak self] _, _ in
             guard let self = self else { return }
-            #if DEBUG
-            print("cack")
-            #endif
+            Logger.board.notice("cack, subscribing to stop \(self.currentStop.id, privacy: .public)")
+            self.awaitsFirstTabs = true
             self.connected = true
             self.socket.emit("tabStart", [self.currentStop.id, "*"] as [Any])
             self.socket.emit("infoStart")
@@ -351,9 +381,10 @@ class VirtualTableController: ObservableObject {
 
         socket.on("tabs") { [weak self] data, _ in
             guard let self = self else { return }
-            #if DEBUG
-            print("tabs")
-            #endif
+            if self.awaitsFirstTabs {
+                self.awaitsFirstTabs = false
+                Logger.board.notice("First departures, for \((data.first as? [Any])?.count ?? -1, privacy: .public) platforms")
+            }
             self.connectionsProcessingQueue.async { [weak self] in
                 guard let self = self else { return }
                 guard let platformArray = data.first as? [[String: Any]] else {

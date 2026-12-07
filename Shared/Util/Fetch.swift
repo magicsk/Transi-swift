@@ -6,6 +6,15 @@
 //
 
 import Foundation
+import OSLog
+
+extension Logger {
+    /// The board's live connection. Notices and errors persist, so a tester's sysdiagnose carries them; filter it with
+    /// `log show --predicate 'subsystem == "eu.magicsk.Transi"'`.
+    static let board = Logger(subsystem: "eu.magicsk.Transi", category: "board")
+    /// Failed requests, by host and path only: queries can hold the traveler's position.
+    static let network = Logger(subsystem: "eu.magicsk.Transi", category: "network")
+}
 
 let G_USER_AGENT =
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36"
@@ -19,22 +28,24 @@ private let sharedJsonDecoder: JSONDecoder = {
 func fetchData<T: Decodable & Sendable>(
     request: URLRequest, type: T.Type, completion: @escaping (Result<T, Error>) -> Void
 ) {
-    URLSession.shared.dataTask(with: request) { data, _, error in
-        if let error = error {
+    URLSession.shared.dataTask(with: request) { data, response, error in
+        func fail(_ error: Error) {
+            // Host and path only: the query can hold the traveler's position.
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            Logger.network.error(
+                "\(request.url?.host ?? "", privacy: .public)\(request.url?.path ?? "", privacy: .public) failed (HTTP \(status, privacy: .public)): \(error.localizedDescription, privacy: .public)"
+            )
             DispatchQueue.main.async {
                 completion(.failure(error))
             }
-            return
+        }
+
+        if let error = error {
+            return fail(error)
         }
 
         guard let data = data else {
-            DispatchQueue.main.async {
-                completion(
-                    .failure(
-                        NSError(
-                            domain: "fetchData", code: -3, userInfo: ["message": "No data received!"])))
-            }
-            return
+            return fail(NSError(domain: "fetchData", code: -3, userInfo: ["message": "No data received!"]))
         }
 
         do {
@@ -46,9 +57,7 @@ func fetchData<T: Decodable & Sendable>(
             #if DEBUG
             print(error)
             #endif
-            DispatchQueue.main.async {
-                completion(.failure(error))
-            }
+            fail(error)
         }
     }
     .resume()

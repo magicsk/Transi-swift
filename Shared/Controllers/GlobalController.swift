@@ -6,6 +6,7 @@
 //
 
 import CoreLocation
+import OSLog
 import SwiftUI
 
 struct GlobalController {
@@ -89,6 +90,7 @@ struct GlobalController {
     }
 
     static func scenePhaseChange(_ phase: ScenePhase) {
+        Logger.board.notice("Scene \(String(describing: phase), privacy: .public)")
         appState.phase = phase
         #if os(iOS)
         _ = VirtualTableLiveActivityController.listAllTabActivities()

@@ -16,7 +16,7 @@ class SimpleVirtualTableController: ObservableObject {
         config: [
             .path("/rt/sio2"),
             .version(.three),
-            .log(false),
+            .logger(SocketIOLog.shared),
             .reconnects(true),
             .reconnectAttempts(-1),
             .reconnectWaitMax(1),
