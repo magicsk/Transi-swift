@@ -10,6 +10,19 @@ enum OfflineWalk {
     static func seconds(forMeters meters: Double) -> Int {
         max(minimumSeconds, Int(meters / metersPerSecond))
     }
+
+    static func seconds(from: StopGps, to: StopGps) -> Int {
+        seconds(forMeters: OfflineRoutingContext.haversineMeters(lat1: from.lat, lon1: from.lon, lat2: to.lat, lon2: to.lon))
+    }
+}
+
+/// Where an offline search starts or ends.
+enum OfflineTripEnd {
+    /// The stops with this name.
+    case stop(name: String)
+    /// A point, like the rider's location or a picked place, walked from or to: every stop within the walk limit of it
+    /// counts, with the walk there.
+    case point(name: String, gps: StopGps)
 }
 
 struct OfflineStop: Hashable {
@@ -71,6 +84,9 @@ struct OfflineJourneyCandidate {
     let departureSeconds: Int
     let transferCount: Int
     let walkSeconds: Int
+    /// Walks from or to a point, whose label is no stop.
+    var startsAtPoint = false
+    var endsAtPoint = false
 }
 
 struct OfflineGroupedJourney {

@@ -13,6 +13,8 @@ struct OfflineRoutingContext {
     let routesAtStop: [[OfflineRouteStop]]
     /// Stops within the walk limit of each stop, nearest first.
     let footpaths: [[OfflineFootpath]]
+    /// The walk limit.
+    let maxWalkSeconds: Int
 
     static func build(scheduleDb: SQLiteDatabase, baseDb: SQLiteDatabase, date: Date, maxWalkDuration: Int) -> OfflineRoutingContext {
         let calendar = bratislavaCalendar()
@@ -39,7 +41,8 @@ struct OfflineRoutingContext {
             trips: trips,
             routes: routes,
             routesAtStop: routesAtStop,
-            footpaths: buildFootpaths(stops: stops, maxWalkDuration: maxWalkDuration)
+            footpaths: buildFootpaths(stops: stops, maxWalkDuration: maxWalkDuration),
+            maxWalkSeconds: maxWalkDuration * 60
         )
     }
 
@@ -56,7 +59,7 @@ struct OfflineRoutingContext {
         return hasArrivalTimes ? "COALESCE(st.arrival_time, st.departure_time)" : "st.departure_time"
     }
 
-    private static func loadStops(baseDb: SQLiteDatabase) -> [OfflineStop] {
+    static func loadStops(baseDb: SQLiteDatabase) -> [OfflineStop] {
         var stops = [OfflineStop]()
         baseDb.forEachRow("SELECT stop_id, feed, stop_name, stop_lat, stop_lon, platform_code, zone_id FROM stops ORDER BY stop_id, feed") { row in
             guard let id = row.string(0), let feed = row.string(1), let name = row.string(2) else { return }
@@ -277,7 +280,7 @@ struct OfflineRoutingContext {
         return formatter.string(from: date)
     }
 
-    private static func haversineMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double) -> Double {
+    static func haversineMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double) -> Double {
         let r = 6371e3
         let phi1 = lat1 * .pi / 180
         let phi2 = lat2 * .pi / 180

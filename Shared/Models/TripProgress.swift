@@ -119,6 +119,16 @@ struct TripAlternatives: Equatable {
     var others = [Journey]()
 
     var isEmpty: Bool { sameRoute.isEmpty && others.isEmpty }
+    /// Whether one rides: walking the whole way never leaves, so it alone is no reason to stop searching.
+    var hasRide: Bool { (sameRoute + others).contains { $0.parts?.contains { $0.routeType != 64 } == true } }
+
+    /// Also the whole walks' times, which `Journey`'s equality leaves out but move with the clock.
+    static func == (lhs: TripAlternatives, rhs: TripAlternatives) -> Bool {
+        func walkTimes(_ alternatives: TripAlternatives) -> [Date] {
+            (alternatives.sameRoute + alternatives.others).compactMap(\.wholeWalk).flatMap { [$0.startDeparture, $0.endArrival] }
+        }
+        return lhs.sameRoute == rhs.sameRoute && lhs.others == rhs.others && walkTimes(lhs) == walkTimes(rhs)
+    }
     /// The earliest arrival.
     var best: Journey? { (sameRoute + others).min { $0.expectedArrival < $1.expectedArrival } }
 }
@@ -183,7 +193,7 @@ struct TripAlternativeSearch {
         }
         let answers = ride.map(missed.canReuse) ?? false
         let due = startedAt.map { now.timeIntervalSince($0) >= 120 } ?? true
-        return (offered, due && (!answers || offered.alternatives?.isEmpty ?? true))
+        return (offered, due && (!answers || !(offered.alternatives?.hasRide ?? false)))
     }
 
     mutating func start(_ missed: TripMissed, at now: Date) {
@@ -865,7 +875,13 @@ extension Journey {
     /// "Take 83 at 14:49 from Hronská C", or "Or take …" `asking` whether the traveller is on the trip's ride: its
     /// first ride, the search's delay included.
     func offer(asking: Bool) -> String? {
-        guard let ride = firstRide else { return nil }
+        guard let ride = firstRide else {
+            // The whole way on foot, to a place near where the ride was missed.
+            guard let walk = wholeWalk else { return nil }
+            let place = walk.endStopName ?? "your destination"
+            let minutes = max(1, minutesBetween(walk.startDeparture, walk.endArrival))
+            return asking ? "Or walk \(minutes) min to \(place)" : "Walk \(minutes) min to \(place)"
+        }
         let line = ride.routeShortName ?? "the next vehicle"
         let time = timeStringFromDate(ride.startDeparture.expected(delaySeconds: ride.delaySeconds))
         let stop = [ride.startStopName ?? "the stop", ride.startStopCode].compactMap { $0 }.joined(separator: " ")
@@ -895,12 +911,28 @@ extension Journey {
         (parts ?? []).dropFirst(index).filter { $0.routeType != 64 }.map(\.routeShortName)
     }
 
+    /// The whole way on foot: a single walk.
+    var wholeWalk: Part? {
+        guard let parts, parts.count == 1, parts[0].routeType == 64 else { return nil }
+        return parts[0]
+    }
+
     /// `found` (from where the traveller is, soonest first) whose first vehicle has not left, sorted out against this trip's rides
-    /// from the missed `index` on: the next two on its lines, then three others.
+    /// from the missed `index` on: the next two on its lines, then three others. Walking the whole way is one of the
+    /// others, leaving at the next whole minute: whole minutes keep its length and arrival steady from one refresh to the
+    /// next, and rounding up never shows it arriving sooner than it can.
     func alternatives(_ found: [Journey], missed index: Int, at now: Date) -> TripAlternatives {
-        let upcoming = found.filter { journey in
-            guard let ride = journey.parts?.first(where: { $0.routeType != 64 }) else { return false }
-            return ride.startDeparture.expected(delaySeconds: ride.delaySeconds) >= now
+        let upcoming = found.compactMap { journey -> Journey? in
+            guard let ride = journey.parts?.first(where: { $0.routeType != 64 }) else {
+                guard var walk = journey.wholeWalk else { return nil }
+                let duration = walk.endArrival.timeIntervalSince(walk.startDeparture)
+                let minute = Date(timeIntervalSinceReferenceDate: (now.timeIntervalSinceReferenceDate / 60).rounded(.up) * 60)
+                (walk.startDeparture, walk.endArrival) = (minute, minute + duration)
+                var shifted = journey
+                shifted.parts = [walk]
+                return shifted
+            }
+            return ride.startDeparture.expected(delaySeconds: ride.delaySeconds) >= now ? journey : nil
         }
         let lines = lines(from: index)
         return TripAlternatives(

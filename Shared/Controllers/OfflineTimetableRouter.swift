@@ -15,33 +15,49 @@ final class OfflineTimetableRouter {
         self.minChangeSeconds = Int32(clamping: minChangeSeconds)
     }
 
-    /// Journeys from the stops named like the origin to those named like the destination that
-    /// leave inside `departures` and, when given, arrive by `latestArrival` (service-day seconds).
-    /// Stops within the context's walk limit of a named stop count as well, with the walk added.
-    /// A journey leaves as late as it can: its departure is the first boarding minus the walk to it.
+    /// Where a search starts or ends.
+    enum End {
+        /// The stops with these ids, and every stop within the context's walk limit of one, and walked to in less than
+        /// `walksUnder` seconds, with the walk added.
+        case stops([String], walksUnder: Int = .max)
+        /// Every stop within the context's walk limit of the point, and walked to in less than `walksUnder` seconds,
+        /// with the walk from or to it.
+        case point(name: String, gps: StopGps, walksUnder: Int = .max)
+    }
+
+    /// Journeys from the origin to the destination that leave inside `departures` and, when given, arrive by
+    /// `latestArrival` (service-day seconds) and take less than `maxDuration` seconds. A journey leaves as late as it
+    /// can: its departure is the first boarding minus the walk to it.
     func route(
-        originStopIds: [String],
-        destinationStopIds: [String],
+        origin: End,
+        destination: End,
         departures: ClosedRange<Int>,
         latestArrival: Int?,
-        maxTransfers: Int
+        maxTransfers: Int,
+        maxDuration: Int? = nil
     ) -> [OfflineJourneyCandidate] {
-        let origins = endpoints(around: originStopIds)
-        let destinations = endpoints(around: destinationStopIds)
+        let origins = endpoints(around: origin, point: Self.originPoint)
+        let destinations = endpoints(around: destination, point: Self.destinationPoint)
         guard !origins.isEmpty, !destinations.isEmpty else { return [] }
+        var points = [Int32: OfflinePoint]()
+        if case let .point(name, gps, _) = origin { points[Self.originPoint] = OfflinePoint(name: name, gps: gps) }
+        if case let .point(name, gps, _) = destination {
+            points[Self.destinationPoint] = OfflinePoint(name: name, gps: gps)
+        }
         let search = Search(
             context: context,
             origins: origins,
             destinations: destinations,
             rounds: max(0, maxTransfers) + 1,
             minChangeSeconds: minChangeSeconds,
-            latestArrival: latestArrival.map { Int32(clamping: $0) } ?? Search.unreached - 1
+            latestArrival: latestArrival.map { Int32(clamping: $0) } ?? Search.unreached - 1,
+            maxDuration: maxDuration.map { Int32(clamping: $0) } ?? Search.unreached
         )
         var candidates = [OfflineJourneyCandidate]()
         for departure in departureTimes(from: origins, in: departures) {
             // A journey that boards later than this run's departure leaves after the range: it is the next page's.
             for legs in search.run(departure: departure) {
-                let candidate = makeCandidate(legs)
+                let candidate = makeCandidate(legs, points: points)
                 if candidate.departureSeconds <= departures.upperBound {
                     candidates.append(candidate)
                 }
@@ -50,16 +66,37 @@ final class OfflineTimetableRouter {
         return candidates
     }
 
-    /// The named stops (no walk) and every stop within walking distance of one, with its shortest walk.
-    private func endpoints(around stopIds: [String]) -> [Endpoint] {
+    /// Stand-ins for the stop index of an origin or destination point, in walks and endpoint anchors.
+    private static let originPoint: Int32 = -1
+    private static let destinationPoint: Int32 = -2
+
+    /// The named stops (no walk) and every stop within walking distance of one, with its shortest walk; or every stop
+    /// within walking distance of a point, anchored at `point`.
+    private func endpoints(around end: End, point: Int32) -> [Endpoint] {
+        let stopIds: [String]
+        let walkLimit: Int
+        switch end {
+        case let .stops(ids, walksUnder):
+            (stopIds, walkLimit) = (ids, walksUnder)
+        case let .point(_, gps, walksUnder):
+            return context.stops.indices.compactMap { index in
+                let seconds = OfflineWalk.seconds(from: gps, to: context.stops[index].gps)
+                return seconds <= context.maxWalkSeconds && seconds < walksUnder
+                    ? Endpoint(stop: Int32(index), walk: Int32(seconds), anchor: point) : nil
+            }
+        }
         let named = stopIds.compactMap { context.stopIndexById[$0] }.sorted()
         var byStop = [Int32: Endpoint]()
         for stop in named {
             byStop[stop] = Endpoint(stop: stop, walk: 0, anchor: stop)
         }
         for anchor in named {
-            for footpath in context.footpaths[Int(anchor)] where footpath.seconds < byStop[footpath.stop]?.walk ?? .max {
-                byStop[footpath.stop] = Endpoint(stop: footpath.stop, walk: footpath.seconds, anchor: anchor)
+            for footpath in context.footpaths[Int(anchor)] {
+                // Footpaths are shortest first.
+                if footpath.seconds >= walkLimit { break }
+                if footpath.seconds < byStop[footpath.stop]?.walk ?? .max {
+                    byStop[footpath.stop] = Endpoint(stop: footpath.stop, walk: footpath.seconds, anchor: anchor)
+                }
             }
         }
         return byStop.values.sorted { $0.stop < $1.stop }
@@ -86,7 +123,7 @@ final class OfflineTimetableRouter {
         return times.sorted(by: >)
     }
 
-    private func makeCandidate(_ legs: [Leg]) -> OfflineJourneyCandidate {
+    private func makeCandidate(_ legs: [Leg], points: [Int32: OfflinePoint]) -> OfflineJourneyCandidate {
         var parts = [Part]()
         var rides = [OfflineRide]()
         var zones = Set<String>()
@@ -94,24 +131,25 @@ final class OfflineTimetableRouter {
         for leg in legs {
             switch leg {
             case let .walk(from, to, start, end):
-                let fromStop = context.stops[Int(from)]
-                let toStop = context.stops[Int(to)]
+                // A point has no platform or zone.
+                let fromStop = from < 0 ? nil : context.stops[Int(from)]
+                let toStop = to < 0 ? nil : context.stops[Int(to)]
                 parts.append(Part(
-                    startStopName: fromStop.name,
-                    endStopName: toStop.name,
-                    startStopCode: fromStop.platform,
-                    endStopCode: toStop.platform,
+                    startStopName: fromStop?.name ?? points[from]?.name,
+                    endStopName: toStop?.name ?? points[to]?.name,
+                    startStopCode: fromStop?.platform,
+                    endStopCode: toStop?.platform,
                     startDeparture: date(start),
                     endArrival: date(end),
                     routeType: 64,
                     tripHeadsign: "Walk",
                     routeShortName: nil,
-                    startStopGps: fromStop.gps,
-                    endStopGps: toStop.gps
+                    startStopGps: fromStop?.gps ?? points[from]?.gps,
+                    endStopGps: toStop?.gps ?? points[to]?.gps
                 ))
                 walkSeconds += Int(end - start)
-                insertZone(of: from, into: &zones)
-                insertZone(of: to, into: &zones)
+                if from >= 0 { insertZone(of: from, into: &zones) }
+                if to >= 0 { insertZone(of: to, into: &zones) }
             case let .ride(ride):
                 let route = context.routes[Int(ride.route)]
                 let trip = context.trips[Int(route.trips[Int(ride.trip)])]
@@ -146,6 +184,9 @@ final class OfflineTimetableRouter {
             }
         }
         let dayStart = context.dayStart
+        var startsAtPoint = false, endsAtPoint = false
+        if case let .walk(from, _, _, _)? = legs.first { startsAtPoint = from < 0 }
+        if case let .walk(_, to, _, _)? = legs.last { endsAtPoint = to < 0 }
         return OfflineJourneyCandidate(
             rides: rides,
             parts: parts,
@@ -153,7 +194,9 @@ final class OfflineTimetableRouter {
             arrivalSeconds: parts.last.map { Int($0.endArrival.timeIntervalSince(dayStart)) } ?? 0,
             departureSeconds: parts.first.map { Int($0.startDeparture.timeIntervalSince(dayStart)) } ?? 0,
             transferCount: max(0, rides.count - 1),
-            walkSeconds: walkSeconds
+            walkSeconds: walkSeconds,
+            startsAtPoint: startsAtPoint,
+            endsAtPoint: endsAtPoint
         )
     }
 
@@ -171,9 +214,15 @@ final class OfflineTimetableRouter {
 
 private struct Endpoint {
     let stop: Int32
-    /// Seconds between the stop and `anchor`, the named stop it is reached from or walked to.
+    /// Seconds between the stop and `anchor`, the named stop or point it is reached from or walked to.
     let walk: Int32
+    /// A stop index, or a negative stand-in for a point.
     let anchor: Int32
+}
+
+private struct OfflinePoint {
+    let name: String
+    let gps: StopGps
 }
 
 /// A ride on one trip of a route; positions index `OfflineRoute.stops`.
@@ -230,6 +279,8 @@ private final class Search {
     private let stopCount: Int
     /// Arrivals at the named destination must be earlier than this.
     private let arrivalBound: Int32
+    /// A journey must arrive less than this long after the run's departure, which is no later than its own.
+    private let maxDuration: Int32
     private var originWalk: [Int32: Endpoint]
     /// Walk from each stop to the named destination, or -1.
     private var egress: [Int32]
@@ -251,7 +302,7 @@ private final class Search {
 
     init(
         context: OfflineRoutingContext, origins: [Endpoint], destinations: [Endpoint], rounds: Int,
-        minChangeSeconds: Int32, latestArrival: Int32
+        minChangeSeconds: Int32, latestArrival: Int32, maxDuration: Int32
     ) {
         self.context = context
         self.origins = origins
@@ -260,6 +311,7 @@ private final class Search {
         self.minChangeSeconds = minChangeSeconds
         stopCount = context.stops.count
         arrivalBound = latestArrival + 1
+        self.maxDuration = maxDuration
         originWalk = Dictionary(uniqueKeysWithValues: origins.map { ($0.stop, $0) })
         egress = Array(repeating: -1, count: stopCount)
         destinationIndex = Array(repeating: -1, count: stopCount)
@@ -284,6 +336,7 @@ private final class Search {
         for origin in origins where improve(0, origin.stop, departure + origin.walk, .origin) {
             mark(origin.stop, in: &marked)
         }
+        let arrivalBound = min(self.arrivalBound, departure + maxDuration)
         var bound = arrivalBound
         for round in 1...rounds {
             if marked.isEmpty { break }

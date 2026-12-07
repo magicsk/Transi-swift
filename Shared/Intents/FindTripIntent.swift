@@ -43,13 +43,14 @@ struct FindTripIntent: AppIntent {
         // Use the offline query directly to get results for the intent
         return await withCheckedContinuation { continuation in
             GlobalController.timetableDatabase.queryOfflineTrip(
-                fromName: fromStop.name ?? "",
-                toName: toStop.name ?? "",
+                from: .stop(name: fromStop.name ?? ""),
+                to: .stop(name: toStop.name ?? ""),
                 date: date ?? Date(),
                 arrivalDeparture: .departure,
                 maxTransfers: 1,
                 maxWalkDuration: 15
             ) { journeys in
+                let journeys = journeys ?? []
                 if journeys.isEmpty {
                     continuation.resume(returning: .result(value: ["No journeys found offline."]))
                 } else {

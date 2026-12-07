@@ -26,7 +26,7 @@ struct TripPlannerSearchInputs: View {
                 } label: {
                     HStack(spacing: .zero) {
                         getInputIcon(tripPlannerController.from.type ?? "")
-                        Text(tripPlannerController.from.name ?? "From")
+                        Text(fieldName(tripPlannerController.from, tripPlannerController.stopsInPlace.from) ?? "From")
                             .foregroundColor(
                                 tripPlannerController.from.name?.isEmpty == false
                                     ? .label : .placeholderText
@@ -38,7 +38,7 @@ struct TripPlannerSearchInputs: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(
-                    "From, \(tripPlannerController.from.name ?? "not selected")"
+                    "From, \(fieldName(tripPlannerController.from, tripPlannerController.stopsInPlace.from) ?? "not selected")"
                 )
 
                 Button {
@@ -59,7 +59,7 @@ struct TripPlannerSearchInputs: View {
             } label: {
                 HStack(spacing: .zero) {
                     getInputIcon(tripPlannerController.to.type ?? "")
-                    Text(tripPlannerController.to.name ?? "To")
+                    Text(fieldName(tripPlannerController.to, tripPlannerController.stopsInPlace.to) ?? "To")
                         .foregroundColor(
                             tripPlannerController.to.name?.isEmpty == false
                                 ? .label : .placeholderText
@@ -70,9 +70,17 @@ struct TripPlannerSearchInputs: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("To, \(tripPlannerController.to.name ?? "not selected")")
+            .accessibilityLabel(
+                "To, \(fieldName(tripPlannerController.to, tripPlannerController.stopsInPlace.to) ?? "not selected")"
+            )
         }
         .modifier(ListStackModifier())
+    }
+
+    /// The stop, or the location or place with the stop an online planner searched from or to in its place.
+    private func fieldName(_ stop: Stop, _ stopInPlace: Stop?) -> String? {
+        guard let name = stop.plannerName, let stopName = stopInPlace?.name else { return stop.plannerName }
+        return "\(name) (\(stopName))"
     }
 
     func switchStops() {

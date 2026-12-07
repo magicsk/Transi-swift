@@ -26,45 +26,103 @@ class OfflineRoutingEngine {
         self.baseDb = baseDb
     }
 
+    /// Journeys between the ends around `date`, by when they leave or arrive. A point end walks from or to every stop
+    /// within the walk limit. When the other end is that close too, rides as slow as walking are left out, and the
+    /// first page also has the whole way on foot unless a ride gets there sooner. `continuing`: the next page of a list.
+    /// Nil when an end can't be planned from here: a name no stop has, or a point with no stop within the walk limit,
+    /// which our server answers with a 404 as well.
     func planTrip(
-        fromName: String,
-        toName: String,
+        from: OfflineTripEnd,
+        to: OfflineTripEnd,
         date: Date,
         arrivalDeparture: ArrivalDeparture,
         maxTransfers: Int,
         maxWalkDuration: Int,
         minChangeDuration: Int = 1,
         imhdStops: [Stop],
-        arrivingAfter: Date? = nil
-    ) -> [Journey] {
+        arrivingAfter: Date? = nil,
+        continuing: Bool = false
+    ) -> [Journey]? {
         let resolver = OfflineStopResolver(baseDb: baseDb)
-        let fromStopIds = resolver.resolveStops(named: fromName).map(\.id)
-        let toStopIds = resolver.resolveStops(named: toName).map(\.id)
-        guard !fromStopIds.isEmpty, !toStopIds.isEmpty else { return [] }
+        func resolve(_ end: OfflineTripEnd) -> (end: OfflineTimetableRouter.End, stops: [OfflineStop])? {
+            switch end {
+            case let .stop(name):
+                let stops = resolver.resolveStops(named: name)
+                return stops.isEmpty ? nil : (.stops(stops.map(\.id)), stops)
+            case let .point(name, gps):
+                return (.point(name: name, gps: gps), [])
+            }
+        }
+        guard var origin = resolve(from), var destination = resolve(to) else { return nil }
+        let pointStops = [from, to].contains {
+            if case .point = $0 { return true }
+            return false
+        } ? OfflineRoutingContext.loadStops(baseDb: baseDb) : []
+        /// The walk between a point and its nearest stop, none at a named stop; nil when no stop is within the limit.
+        func shortestWalkToStop(_ end: OfflineTripEnd) -> Int? {
+            guard case let .point(_, gps) = end else { return 0 }
+            return pointStops.lazy.map { OfflineWalk.seconds(from: gps, to: $0.gps) }
+                .filter { $0 <= maxWalkDuration * 60 }.min()
+        }
+        guard let fromWalk = shortestWalkToStop(from), let toWalk = shortestWalkToStop(to) else { return nil }
 
+        let wholeWalk = Self.wholeWalk(
+            from: (from, origin.stops), to: (to, destination.stops), maxWalkSeconds: maxWalkDuration * 60
+        )
+        var ridesCanBeatWalk = true
+        if let wholeWalk {
+            // Every ride walks from and to a point end, at least to its nearest stop: when that alone takes as long as
+            // the whole walk, no ride beats it.
+            ridesCanBeatWalk = fromWalk + toWalk < wholeWalk.seconds
+            // Nor does one from or to a stop that takes as long to walk to with the walk at the other end, a point's or
+            // a named stop's footpath: the router would otherwise start a run at every departure from hundreds of stops.
+            func within(_ end: OfflineTimetableRouter.End, _ seconds: Int) -> OfflineTimetableRouter.End {
+                switch end {
+                case let .stops(ids, _): return .stops(ids, walksUnder: seconds)
+                case let .point(name, gps, _): return .point(name: name, gps: gps, walksUnder: seconds)
+                }
+            }
+            origin.end = within(origin.end, wholeWalk.seconds - toWalk)
+            destination.end = within(destination.end, wholeWalk.seconds - fromWalk)
+        }
         var window = Self.searchWindowSeconds
         var candidates = [OfflineJourneyCandidate]()
-        while true {
+        while ridesCanBeatWalk {
             // An arrive-by page that continues a list keeps its lower bound and widens forward, so it
             // never returns journeys from before it, which the list already shows or sorts above.
             candidates = search(
-                fromStopIds: fromStopIds,
-                toStopIds: toStopIds,
+                origin: origin.end,
+                destination: destination.end,
                 date: arrivingAfter.map { $0 + TimeInterval(window) } ?? date,
                 window: window,
                 arrivalDeparture: arrivalDeparture,
                 maxTransfers: maxTransfers,
                 maxWalkDuration: maxWalkDuration,
-                minChangeDuration: minChangeDuration
+                minChangeDuration: minChangeDuration,
+                maxDuration: wholeWalk?.seconds
             )
+            if let wholeWalk {
+                // A ride that takes as long as walking the whole way is no help, on any page: such as one that rides
+                // away and walks back. Left out before counting, so the window widens to the rides that are.
+                candidates = candidates.filter { $0.arrivalSeconds - $0.departureSeconds < wholeWalk.seconds }
+            }
             if candidates.count >= Self.minimumWindowJourneyCount || window >= Self.maxSearchWindowSeconds { break }
             window *= 2
         }
-
-        let representatives = OfflineJourneyGrouper()
+        var representatives = OfflineJourneyGrouper()
             .group(candidates, mode: arrivalDeparture)
             .map(\.representative)
-            .sorted { displaySort($0, $1, mode: arrivalDeparture) }
+        // Only when no ride gets there sooner, or lets the rider leave later when arriving by a time.
+        if !continuing && arrivingAfter == nil, let wholeWalk {
+            let walk = Self.walkJourney(wholeWalk, at: date, arrivalDeparture: arrivalDeparture)
+            if representatives.allSatisfy({
+                arrivalDeparture == .departure
+                    ? walk.arrivalSeconds <= $0.arrivalSeconds : walk.departureSeconds >= $0.departureSeconds
+            }) {
+                representatives.append(walk)
+            }
+        }
+        representatives.sort { displaySort($0, $1, mode: arrivalDeparture) }
         let trips = tripStops(forTripKeys: Set(representatives.flatMap { $0.rides.map(\.tripKey) }))
         let imhdStopsByName = Dictionary(grouping: imhdStops.filter { $0.id > 0 }) { $0.name ?? "" }
         return representatives.map {
@@ -76,18 +134,65 @@ class OfflineRoutingEngine {
         }
     }
 
+    private typealias Place = (name: String, platform: String?, gps: StopGps)
+    private typealias Walk = (start: Place, end: Place, seconds: Int)
+
+    /// The whole way on foot from or to a point, when it is within the walk limit: to or from the nearest of the named
+    /// stops at the other end, or the other point.
+    private static func wholeWalk(
+        from: (end: OfflineTripEnd, stops: [OfflineStop]), to: (end: OfflineTripEnd, stops: [OfflineStop]),
+        maxWalkSeconds: Int
+    ) -> Walk? {
+        func places(_ end: (end: OfflineTripEnd, stops: [OfflineStop])) -> [Place] {
+            if case let .point(name, gps) = end.end { return [(name, nil, gps)] }
+            return end.stops.map { ($0.name, $0.platform, $0.gps) }
+        }
+        if case .stop = from.end, case .stop = to.end { return nil }
+        func meters(_ start: Place, _ end: Place) -> Double {
+            OfflineRoutingContext.haversineMeters(
+                lat1: start.gps.lat, lon1: start.gps.lon, lat2: end.gps.lat, lon2: end.gps.lon
+            )
+        }
+        // By distance: platforms within the minimum walk all take as long.
+        let pairs = places(from).flatMap { start in places(to).map { (start, $0) } }
+        guard let (start, end) = pairs.min(by: { meters($0.0, $0.1) < meters($1.0, $1.1) }) else { return nil }
+        let seconds = OfflineWalk.seconds(forMeters: meters(start, end))
+        guard seconds <= maxWalkSeconds else { return nil }
+        return (start: start, end: end, seconds: seconds)
+    }
+
+    /// The whole walk as a journey, leaving at `date`, or arriving at it.
+    private static func walkJourney(
+        _ walk: Walk, at date: Date, arrivalDeparture: ArrivalDeparture
+    ) -> OfflineJourneyCandidate {
+        let (start, end, seconds) = walk
+        let leaves = arrivalDeparture == .departure ? date : date - TimeInterval(seconds)
+        let part = Part(
+            startStopName: start.name, endStopName: end.name, startStopCode: start.platform,
+            endStopCode: end.platform, startDeparture: leaves, endArrival: leaves + TimeInterval(seconds),
+            routeType: 64, tripHeadsign: "Walk", startStopGps: start.gps, endStopGps: end.gps
+        )
+        let dayStart = OfflineRoutingContext.serviceDayStart(for: bratislavaCalendar.startOfDay(for: date))
+        let departure = Int(leaves.timeIntervalSince(dayStart))
+        return OfflineJourneyCandidate(
+            rides: [], parts: [part], zones: [], arrivalSeconds: departure + seconds, departureSeconds: departure,
+            transferCount: 0, walkSeconds: seconds
+        )
+    }
+
     /// Journeys leaving in `[date, date + window)`, or arriving in `(date - window, date]`, with
     /// times relative to the requested day. Trips of the previous service day run past midnight,
     /// and the next day's start inside a window that crosses it.
     private func search(
-        fromStopIds: [String],
-        toStopIds: [String],
+        origin: OfflineTimetableRouter.End,
+        destination: OfflineTimetableRouter.End,
         date: Date,
         window: Int,
         arrivalDeparture: ArrivalDeparture,
         maxTransfers: Int,
         maxWalkDuration: Int,
-        minChangeDuration: Int
+        minChangeDuration: Int,
+        maxDuration: Int?
     ) -> [OfflineJourneyCandidate] {
         let dayStart = Self.bratislavaCalendar.startOfDay(for: date)
         let serviceDayStart = OfflineRoutingContext.serviceDayStart(for: dayStart)
@@ -109,17 +214,21 @@ class OfflineRoutingEngine {
             // Converts to that day's seconds; a day around a clock change is not 24 hours long.
             let shift = Int(serviceDayStart.timeIntervalSince(OfflineRoutingContext.serviceDayStart(for: serviceDate)))
             if dayOffset == -1 && departures.lowerBound >= Self.earlyMorningSearchThresholdSeconds { continue }
-            if dayOffset == 1 && departures.upperBound < -shift { continue }
+            // The next day's trips can be boarded after a walk to them that starts before it; arriving by a time
+            // before it, none can be.
+            let longestWalkToBoard = arrivalDeparture == .arrival ? 0 : maxWalkDuration * 60
+            if dayOffset == 1 && departures.upperBound + longestWalkToBoard < -shift { continue }
             let router = OfflineTimetableRouter(
                 context: routingContext(date: serviceDate, maxWalkDuration: maxWalkDuration),
                 minChangeSeconds: minChangeDuration * 60
             )
             candidates += router.route(
-                originStopIds: fromStopIds,
-                destinationStopIds: toStopIds,
+                origin: origin,
+                destination: destination,
                 departures: (departures.lowerBound + shift)...(departures.upperBound + shift),
                 latestArrival: latestArrival.map { $0 + shift },
-                maxTransfers: maxTransfers
+                maxTransfers: maxTransfers,
+                maxDuration: maxDuration
             )
         }
         candidates = normalize(candidates, relativeTo: serviceDayStart)
@@ -309,7 +418,9 @@ class OfflineRoutingEngine {
                 arrivalSeconds: Int(last.endArrival.timeIntervalSince(dayStart)),
                 departureSeconds: Int(first.startDeparture.timeIntervalSince(dayStart)),
                 transferCount: candidate.transferCount,
-                walkSeconds: candidate.walkSeconds
+                walkSeconds: candidate.walkSeconds,
+                startsAtPoint: candidate.startsAtPoint,
+                endsAtPoint: candidate.endsAtPoint
             )
         }
     }

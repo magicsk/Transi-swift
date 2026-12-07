@@ -75,6 +75,12 @@ class TimetableDatabase: ObservableObject {
         } ?? true
     }
 
+    /// Whether trips on that Bratislava day are planned here: the offline planner is on and has the newest timetables,
+    /// with trains for the day.
+    func plansOffline(on date: Date) -> Bool {
+        isPlannerOfflineEnabled && isReady && isLatest && coversTrains(on: date)
+    }
+
     /// Whether the local timetables still have trains on that Bratislava day: the operator publishes each year's only
     /// around its start. True without any trains, which are then never missing.
     func coversTrains(on date: Date) -> Bool {
@@ -924,7 +930,7 @@ class TimetableDatabase: ObservableObject {
 
     // MARK: - Trip Planner Queries
 
-    func queryOfflineTrip(fromName: String, toName: String, date: Date, arrivalDeparture: ArrivalDeparture, maxTransfers: Int = 1, maxWalkDuration: Int = 15, arrivingAfter: Date? = nil, completion: @escaping ([Journey]) -> Void) {
+    func queryOfflineTrip(from: OfflineTripEnd, to: OfflineTripEnd, date: Date, arrivalDeparture: ArrivalDeparture, maxTransfers: Int = 1, maxWalkDuration: Int = 15, arrivingAfter: Date? = nil, continuing: Bool = false, completion: @escaping ([Journey]?) -> Void) {
         // Callers are on the main thread, which owns the published stops list; snapshot it before going off main.
         let imhdStops = GlobalController.stopsListProvider.stops
         let minChangeDuration = UserDefaults.standard.integer(forKey: Stored.tripMinChangeDuration)
@@ -936,15 +942,16 @@ class TimetableDatabase: ObservableObject {
 
             let engine = OfflineRoutingEngine(scheduleDb: scheduleDb, baseDb: baseDb)
             let journeys = engine.planTrip(
-                fromName: fromName,
-                toName: toName,
+                from: from,
+                to: to,
                 date: date,
                 arrivalDeparture: arrivalDeparture,
                 maxTransfers: maxTransfers,
                 maxWalkDuration: maxWalkDuration,
                 minChangeDuration: minChangeDuration,
                 imhdStops: imhdStops,
-                arrivingAfter: arrivingAfter
+                arrivingAfter: arrivingAfter,
+                continuing: continuing
             )
 
             DispatchQueue.main.async {

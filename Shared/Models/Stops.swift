@@ -33,6 +33,16 @@ struct Stop: Codable, Identifiable, Hashable {
         type == "place"
     }
 
+    /// The rider's location or a place, which our server and the offline planner walk from or to.
+    var isPoint: Bool {
+        id < 0
+    }
+
+    /// How the trip planner names it.
+    var plannerName: String? {
+        id == Stop.actualLocation.id ? String(localized: "Current location") : name
+    }
+
     static let example = Stop(id: 94, stationId: 1386, name: "Hronská", platformLabels: [PlatformLabel(id: "240", label: "A"), PlatformLabel(id: "241", label: "B")])
     static let empty = Stop(id: 0)
     static let actualLocation = Stop(id: -1, stationId: -1, name: "Actual location", type: "location")

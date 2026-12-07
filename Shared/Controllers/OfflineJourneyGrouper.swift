@@ -84,14 +84,15 @@ final class OfflineJourneyGrouper {
     /// are fine.
     private func revisitsStop(_ candidate: OfflineJourneyCandidate) -> Bool {
         var visited = [String]()
-        for part in candidate.parts {
-            for rawName in [part.startStopName, part.endStopName] {
-                guard let rawName else { continue }
-                let name = normalizedName(rawName)
-                if name == visited.last { continue }
-                if visited.contains(name) { return true }
-                visited.append(name)
-            }
+        // A point end is no stop: its label may be anything, the other end's label too.
+        let names = candidate.parts.flatMap { [$0.startStopName, $0.endStopName] }
+            .dropFirst(candidate.startsAtPoint ? 1 : 0).dropLast(candidate.endsAtPoint ? 1 : 0)
+        for rawName in names {
+            guard let rawName else { continue }
+            let name = normalizedName(rawName)
+            if name == visited.last { continue }
+            if visited.contains(name) { return true }
+            visited.append(name)
         }
         return false
     }

@@ -659,6 +659,29 @@ private struct MissedRideView: View {
                     + spokenTime(last.endArrival, delaySeconds: lastDelay)
             )
             .accessibilityHint("Follows this connection instead.")
+        } else if let walk = alternative.wholeWalk {
+            // Directions only: there is no ride to follow.
+            let minutes = max(1, walk.minutes)
+            HStack(spacing: 10) {
+                Image(systemName: "figure.walk")
+                    .font(.headline)
+                    .foregroundColor(.accentColor)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Walk \(minutes) min").font(.headline)
+                    (Text("To \(walk.endStopName ?? String(localized: "your destination")), arriving ")
+                        + timeText(walk.endArrival, delaySeconds: nil))
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(
+                Text("Walk \(minutes) min to \(walk.endStopName ?? String(localized: "your destination")), arriving ")
+                    + spokenTime(walk.endArrival, delaySeconds: nil)
+            )
         }
     }
 }
