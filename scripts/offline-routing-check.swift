@@ -313,6 +313,22 @@ enum OfflineRoutingCheck {
                 failures.append("unknown_stop: expected no plan, got \(unknown.count) journeys")
             }
 
+            // From a named stop to a place within a long walk of it: the stop's own footpaths as long as the whole walk
+            // can't beat it either, so they are left out too.
+            let pristavna = Date()
+            let toPlace = plan(
+                .stop(name: "Prístavná"), .point(name: "Place", gps: StopGps(lon: 17.13711, lat: 48.13999)), .arrival,
+                maxWalk: 60
+            )
+            let pristavnaMs = Int(Date().timeIntervalSince(pristavna) * 1000)
+            print("stop_to_place_arrival_60: count=\(toPlace?.count ?? -1) elapsedMs=\(pristavnaMs)")
+            if toPlace?.contains(where: { $0.parts?.count == 1 && $0.parts?.first?.routeType == 64 }) != true {
+                failures.append("stop_to_place_arrival_60: expected the whole way on foot among the journeys")
+            }
+            if pristavnaMs > 1000 {
+                fputs("WARN: stop_to_place_arrival_60: elapsed \(pristavnaMs)ms > 1000ms budget\n", stderr)
+            }
+
             // Two points 300 m apart, north of Hronská, with a long walk limit: no ride beats the walk, so the search
             // must not widen to hours of departures from the hundreds of stops in reach. The walk is all there is.
             let neighbor = OfflineTripEnd.point(name: "Neighbor", gps: StopGps(lon: gps.lon, lat: gps.lat + 0.0027))
