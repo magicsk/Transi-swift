@@ -17,6 +17,8 @@ struct TripPlannerList: View {
     let loadMoreTripsIfNeeded: (_ journey: Journey) -> Void
 
     @StateObject private var live = DepartureDelays()
+    /// Rows that came up while another search was current, as while swiping to this page, which loaded nothing.
+    @State private var missed = MissedJourneys()
 
     init(
         _ trip: Trip, _ loading: Bool, _ loadingMore: Bool, isCurrent: Bool,
@@ -69,8 +71,13 @@ struct TripPlannerList: View {
                             .accessibilityHidden(true)
                     }
                     .onAppear {
-                        loadMoreTripsIfNeeded(journey)
+                        if isCurrent {
+                            loadMoreTripsIfNeeded(journey)
+                        } else {
+                            missed.journeys.insert(journey)
+                        }
                     }
+                    .onDisappear { missed.journeys.remove(journey) }
                     if journey.id == journeys.last?.id {
                         if loadingMore {
                             Section {
@@ -91,11 +98,21 @@ struct TripPlannerList: View {
             .onChange(of: loading) { _ in
                 proxy.scrollTo("top", anchor: .init(x: 0.0, y: -10.0))
             }
+            .onChange(of: isCurrent) { current in
+                guard current else { return }
+                missed.journeys.forEach(loadMoreTripsIfNeeded)
+                missed.journeys.removeAll()
+            }
             .onAppear { live.follow(liveJourneys) }
             .onChange(of: liveJourneys) { live.follow($0) }
             .onDisappear { live.follow([]) }
         }
     }
+}
+
+/// Changes without redrawing the list.
+private final class MissedJourneys {
+    var journeys = Set<Journey>()
 }
 
 /// The live delays of the journeys' first vehicles leaving within the hour, from one departure board per boarding stop
