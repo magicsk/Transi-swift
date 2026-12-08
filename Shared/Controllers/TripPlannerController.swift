@@ -938,7 +938,7 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
         let removedAt = Date()
         recentSearchQueue.async {
             let defaults = UserDefaults.standard
-            var removed = defaults.retrieve(object: [String: Date].self, forKey: Stored.tripRemovedSearches) ?? [:]
+            var removed = Self.removedSearches
             removed[id] = removedAt
             // ponytail: the newest 20 removals; one older still on a watch that missed every sync since comes back.
             let newest = removed.sorted { $0.value > $1.value }.prefix(20)
@@ -951,6 +951,8 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
     /// Adds the iPhone's recent searches to the watch's, newest first; a pair searched on both keeps the newer one. A
     /// search removed on the iPhone (`removedAt`, by id) goes unless the watch searched it again since.
     func mergeRecentSearches(_ others: [RecentTripSearch], removedAt: [String: Date]) {
+        // Kept now, so a search the watch started before a removal isn't saved when its routes come.
+        UserDefaults.standard.save(customObject: removedAt, forKey: Stored.tripRemovedSearches)
         // On the main thread like every change to the history, after the queue, so after the history loaded at launch.
         recentSearchQueue.async { DispatchQueue.main.async { self.merge(others, removedAt: removedAt) } }
     }
@@ -974,6 +976,11 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
     }
     #endif
 
+    /// When each removed search was removed, by its id.
+    private static var removedSearches: [String: Date] {
+        UserDefaults.standard.retrieve(object: [String: Date].self, forKey: Stored.tripRemovedSearches) ?? [:]
+    }
+
     /// Saves the history as it is now. It changes on the main thread only and is saved in that order.
     private func saveRecentSearches() {
         let searches = recentSearches
@@ -986,6 +993,8 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
         let currentID = RecentTripSearch(from: from, to: to, trip: nil).id
         if let search = pendingSearch, search.id == currentID {
             pendingSearch = nil
+            // Not a search started before its pair was removed, here or, on the watch, on the iPhone.
+            guard !search.isRemoved(by: Self.removedSearches) else { return }
             remember(search)
         }
         guard let index = recentSearches.firstIndex(where: { $0.id == currentID }) else { return }
@@ -1103,9 +1112,10 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
         recentSearchQueue.async {
             let defaults = UserDefaults.standard
             func canRestore(_ savedAt: Date?) -> Bool { Self.keepsResults(savedAt: savedAt, sinceLaunch: false) }
+            let removed = Self.removedSearches
             var searches = Array((defaults.retrieve(
                 object: [RecentTripSearch].self, forKey: Stored.tripRecentSearches
-            ) ?? []).filter { !$0.foundNothing }.prefix(Self.recentSearchLimit))
+            ) ?? []).filter { !$0.foundNothing && !$0.isRemoved(by: removed) }.prefix(Self.recentSearchLimit))
             for index in searches.indices where !canRestore(searches[index].tripSavedAt) {
                 searches[index].trip = nil
             }
