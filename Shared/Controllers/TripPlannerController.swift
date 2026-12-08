@@ -130,8 +130,8 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
     /// untouched and follows the setting.
     private var newTripFrom: Stop?
     /// The search running now, saved to the history once its first page finds journeys; one that finds none is never
-    /// saved.
-    private var pendingSearch: RecentTripSearch?
+    /// saved. Until then its saved page shows it, not the saved results.
+    @Published private(set) var pendingSearch: RecentTripSearch?
 
     private static func iApiFormatter(_ format: String) -> DateFormatter {
         let formatter = DateFormatter()
@@ -701,19 +701,12 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
         }
     }
 
-    /// Ends a search whose first page found no journeys. On the iPhone a saved search's page goes back to its saved
-    /// results and criteria, which page as before; without saved results it shows the Search button. The watch shows
-    /// the error, not results from another time.
+    /// Ends a search whose first page found no journeys. The fields keep its criteria and its page shows the Search
+    /// button; a saved search stays as it was, and shows again once swiped to.
     private func endSearchFindingNothing(_ error: TripError) {
         loading = false
         loadingMore = false
         trip = Trip()
-        #if os(iOS)
-        let id = RecentTripSearch(from: from, to: to).id
-        if let saved = recentSearches.first(where: { $0.id == id }), saved.trip != nil {
-            showRecentSearch(saved)
-        }
-        #endif
         self.error = error
     }
 

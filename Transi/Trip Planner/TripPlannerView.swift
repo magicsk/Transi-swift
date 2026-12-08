@@ -310,7 +310,9 @@ struct TripPlannerView: View {
 
     @ViewBuilder
     private func tripResults(for search: RecentTripSearch) -> some View {
-        if let trip = search.trip, trip.journey != nil {
+        // The search in the fields until it's saved, as one that found nothing.
+        let trip = tripPlannerController.pendingSearch?.id == search.id ? tripPlannerController.trip : search.trip
+        if let trip, trip.journey != nil {
             TripPlannerList(
                 trip,
                 search.id == currentSearchID && tripPlannerController.loading,
