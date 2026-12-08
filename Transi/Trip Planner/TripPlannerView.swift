@@ -21,6 +21,10 @@ struct TripPlannerView: View {
     @State private var isOnScreen = false
     /// A journey to show once the planner's sheets have gone, so the detail can present its own.
     @State private var journeyAfterSheets: Journey?
+    /// The pager's page, which the user swipes; it follows the fields when they change on their own.
+    @State private var selectedPage = Self.newTripID
+    /// Shows a swiped-to page's search in the fields once the swipe has settled.
+    @State private var pageChange: Task<Void, Never>?
     private static let feedbackGenerator: UIImpactFeedbackGenerator = {
         let gen = UIImpactFeedbackGenerator(style: .rigid)
         gen.prepare()
@@ -55,21 +59,17 @@ struct TripPlannerView: View {
                     ScheduledTripsButton { showScheduledTrips = true }
                     ZStack {
                         VStack(spacing: .zero) {
-                            if tripPlannerController.recentSearches.isEmpty {
-                                newTripPage
-                            } else {
-                                recentSearchIndicator
-                                // The recent searches, oldest first, then the New trip page.
-                                TabView(selection: selectedSearchID) {
-                                    ForEach(pagedSearches) { search in
-                                        tripResults(for: search)
-                                            .tag(search.id)
-                                    }
-                                    newTripPage
-                                        .tag(Self.newTripID)
+                            recentSearchIndicator
+                            // The recent searches, oldest first, then the New trip page.
+                            TabView(selection: $selectedPage) {
+                                ForEach(pagedSearches) { search in
+                                    tripResults(for: search)
+                                        .tag(search.id)
                                 }
-                                .tabViewStyle(PageTabViewStyle(indexDisplayMode: .never))
+                                newTripPage
+                                    .tag(Self.newTripID)
                             }
+                            .tabViewStyle(PageTabViewStyle(indexDisplayMode: .never))
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .backgroundFill(.systemGroupedBackground)
@@ -77,7 +77,10 @@ struct TripPlannerView: View {
                     }
                 }
                 .padding(.top, -16.0)
-                .onAppear { isOnScreen = true }
+                .onAppear {
+                    isOnScreen = true
+                    if pageChange == nil { selectedPage = selectedPageID }
+                }
                 .onDisappear { isOnScreen = false }
                 .navigationTitle(Text("Trip planner"))
                 .navigationDestination(for: Journey.self) { journey in
@@ -153,6 +156,24 @@ struct TripPlannerView: View {
                 showStopList = false
                 showScheduledTrips = false
             }
+            .onChange(of: selectedPage) { page in
+                pageChange?.cancel()
+                pageChange = nil
+                guard page != selectedPageID else { return }
+                // Changing the fields redraws every page and may start a search, which made the swipe stutter and
+                // land on the wrong page.
+                // ponytail: waits out the page animation by time; TabView reports no end of its scrolling.
+                pageChange = Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 350_000_000)
+                    guard !Task.isCancelled else { return }
+                    show(page: page)
+                }
+            }
+            .onChange(of: selectedPageID) { page in
+                // A search saved, a field changed or the results expired; not while a swipe waits to be shown.
+                guard pageChange == nil, page != selectedPage else { return }
+                selectedPage = page
+            }
             .onChange(of: tripPlannerController.arrivalDeparture) { _ in
                 Self.feedbackGenerator.impactOccurred()
                 if !tripPlannerController.currentSearchMatchesCriteria() {
@@ -196,25 +217,25 @@ struct TripPlannerView: View {
         return tripPlannerController.recentSearches.contains { $0.id == id } ? id : Self.newTripID
     }
 
-    private var selectedSearchID: Binding<String> {
-        Binding {
-            selectedPageID
-        } set: { id in
-            if id == Self.newTripID {
-                tripPlannerController.startNewTrip()
-                return
-            }
-            guard let search = tripPlannerController.recentSearches.first(where: {
-                $0.id == id
-            }) else { return }
+    /// Puts the page's search in the fields: a recent one, or a new trip.
+    private func show(page: String) {
+        pageChange?.cancel()
+        pageChange = nil
+        if page == Self.newTripID {
+            tripPlannerController.startNewTrip()
+        } else if let search = tripPlannerController.recentSearches.first(where: { $0.id == page }) {
             tripPlannerController.showRecentSearch(search)
+        } else {
+            // Dropped from the history meanwhile, past its limit.
+            selectedPage = selectedPageID
         }
     }
 
     private var recentSearchIndicator: some View {
-        let selected = selectedPageID
+        let selected = selectedPage
+        let pages = pagedSearches.map(\.id) + [Self.newTripID]
         return HStack(spacing: 7.0) {
-            ForEach(pagedSearches.map(\.id) + [Self.newTripID], id: \.self) { id in
+            ForEach(pages, id: \.self) { id in
                 Capsule()
                     .fill(id == selected ? Color.accentColor : Color.secondary)
                     .opacity(id == selected ? 1.0 : 0.3)
@@ -226,15 +247,9 @@ struct TripPlannerView: View {
         .accessibilityLabel(
             selected == Self.newTripID
                 ? Text("New trip, page \(pagedSearches.count + 1) of \(pagedSearches.count + 1)")
-                : Text("Recent search, page \(currentSearchIndex + 1) of \(pagedSearches.count + 1)")
+                : Text("Recent search, page \((pages.firstIndex(of: selected) ?? 0) + 1) of \(pages.count)")
         )
         .accessibilityHint("Swipe the results left or right to switch")
-    }
-
-    private var currentSearchIndex: Int {
-        pagedSearches.firstIndex(where: {
-            $0.id == currentSearchID
-        }) ?? 0
     }
 
     /// The last page: a destination to pick, or the search started from it until it is a recent one.
@@ -274,7 +289,7 @@ struct TripPlannerView: View {
                 tripPlannerController.loadMoreTripsIfNeeded(journey)
             }
         } else {
-            emptyTripPlanner
+            emptyTripPlanner(for: search)
         }
     }
 
@@ -289,12 +304,13 @@ struct TripPlannerView: View {
                 loadMoreTripsIfNeeded: tripPlannerController.loadMoreTripsIfNeeded
             )
         } else {
-            emptyTripPlanner
+            emptyTripPlanner(for: nil)
         }
     }
 
-    private var emptyTripPlanner: some View {
-        let stopsChosen = tripPlannerController.from.name?.isEmpty == false
+    /// For a recent search's page, or the New trip page's search (nil).
+    private func emptyTripPlanner(for search: RecentTripSearch?) -> some View {
+        let stopsChosen = search != nil || tripPlannerController.from.name?.isEmpty == false
             && tripPlannerController.to.name?.isEmpty == false
         return VStack {
             Image(systemName: "signpost.right.and.left")
@@ -305,7 +321,12 @@ struct TripPlannerView: View {
             if stopsChosen {
                 Text("No connections to show.").foregroundColor(.secondaryLabel)
                 Button("Search") {
-                    tripPlannerController.fetchTrip()
+                    // A page swiped to whose search isn't in the fields yet.
+                    if let search, search.id != currentSearchID {
+                        show(page: search.id)
+                    } else {
+                        tripPlannerController.fetchTrip()
+                    }
                 }
                 .buttonStyle(.bordered)
                 .padding(.top, 4.0)
