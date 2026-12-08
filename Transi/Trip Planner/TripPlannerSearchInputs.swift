@@ -10,11 +10,14 @@ import SwiftUI
 struct TripPlannerSearchInputs: View {
     @Binding private var lastField: String
     @Binding private var showStopList: Bool
+    /// Runs before the stops are switched.
+    private let beforeSwitch: () -> Void
     @StateObject var tripPlannerController = GlobalController.tripPlanner
 
-    init(lastField: Binding<String>, showStopList: Binding<Bool>) {
+    init(lastField: Binding<String>, showStopList: Binding<Bool>, beforeSwitch: @escaping () -> Void = {}) {
         _lastField = lastField
         _showStopList = showStopList
+        self.beforeSwitch = beforeSwitch
     }
 
     var body: some View {
@@ -84,6 +87,7 @@ struct TripPlannerSearchInputs: View {
     }
 
     func switchStops() {
+        beforeSwitch()
         let temp = tripPlannerController.from
         tripPlannerController.from = tripPlannerController.to
         tripPlannerController.to = temp

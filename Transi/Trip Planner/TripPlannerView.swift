@@ -38,10 +38,11 @@ struct TripPlannerView: View {
                 VStack(spacing: .zero) {
                     TripPlannerSearchInputs(
                         lastField: $lastField,
-                        showStopList: $showStopList
+                        showStopList: settling($showStopList),
+                        beforeSwitch: settlePage
                     )
                     HStack {
-                        Picker(selection: $tripPlannerController.arrivalDeparture) {
+                        Picker(selection: settling($tripPlannerController.arrivalDeparture)) {
                             Text("Departure").tag(ArrivalDeparture.departure)
                             Text("Arrival").tag(ArrivalDeparture.arrival)
                         }
@@ -49,7 +50,7 @@ struct TripPlannerView: View {
                         .width(175.0)
                         Spacer()
                         TripPlannerDateButton(
-                            $tripPlannerController.arrivalDepartureDate, dateDialog: $dateDialog,
+                            $tripPlannerController.arrivalDepartureDate, dateDialog: settling($dateDialog),
                             customDate: tripPlannerController.arrivalDepartureCustomDate)
                     }
                     .padding(.horizontal, 24.0)
@@ -235,6 +236,16 @@ struct TripPlannerView: View {
             // Dropped from the history meanwhile, past its limit.
             selectedPage = selectedPageID
         }
+    }
+
+    /// Shows a swiped-to page's search in the fields now, before an edit changes them, instead of after the swipe.
+    private func settlePage() {
+        if pageChange != nil { show(page: selectedPage) }
+    }
+
+    /// The binding, which first shows a swiped-to page's search in the fields.
+    private func settling<Value>(_ binding: Binding<Value>) -> Binding<Value> {
+        Binding(get: { binding.wrappedValue }, set: { settlePage(); binding.wrappedValue = $0 })
     }
 
     /// Removes the selected recent search and shows the next newer one, or the New trip page after the newest.
