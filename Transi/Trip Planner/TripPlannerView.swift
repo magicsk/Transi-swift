@@ -268,10 +268,11 @@ struct TripPlannerView: View {
         .accessibilityHint("Swipe the results left or right to switch")
     }
 
-    /// The last page: a destination to pick, or the search started from it until it is a recent one.
+    /// The last page: a destination to pick, or the search started from it until it is a recent one. Not another page's
+    /// search, which the fields still hold while swiping here.
     @ViewBuilder
     private var newTripPage: some View {
-        if tripPlannerController.to.name?.isEmpty == false {
+        if selectedPageID == Self.newTripID, tripPlannerController.to.name?.isEmpty == false {
             currentTripResults
         } else {
             VStack(spacing: 6.0) {

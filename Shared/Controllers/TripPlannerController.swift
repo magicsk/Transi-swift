@@ -182,6 +182,8 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
             onlineAsked = false
             onlineFailed = false
             pendingSearch = nil
+            // Not the previous search's results while this one loads, or after it found nothing.
+            trip = Trip()
         }
         if source == .initial && recordSearch {
             if restoredNowSearch {
@@ -190,8 +192,6 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
             }
             if !arrivalDepartureCustomDate { arrivalDepartureDate = Date() }
             pendingSearch = currentSearch()
-            // Not the previous search's results while this one loads, or after it found nothing.
-            trip = Trip()
         }
         if source == .initial {
             searchRanAt = arrivalDepartureDate
