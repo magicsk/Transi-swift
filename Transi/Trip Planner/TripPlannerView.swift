@@ -88,6 +88,12 @@ struct TripPlannerView: View {
                     TripDetailView(journey: journey).id(journey)
                 }
                 .toolbar {
+                    if tripPlannerController.recentSearches.contains(where: { $0.id == selectedPage }) {
+                        Button(action: removeSelectedSearch) {
+                            Image(systemName: "trash")
+                        }
+                        .accessibilityLabel("Remove this search")
+                    }
                     let settingsButton = Button {
                         showSettings = true
                     } label: {
@@ -229,6 +235,16 @@ struct TripPlannerView: View {
             // Dropped from the history meanwhile, past its limit.
             selectedPage = selectedPageID
         }
+    }
+
+    /// Removes the selected recent search and shows the next newer one, or the New trip page after the newest.
+    private func removeSelectedSearch() {
+        let pages = pagedSearches.map(\.id)
+        guard let index = pages.firstIndex(of: selectedPage) else { return }
+        let next = index + 1 < pages.count ? pages[index + 1] : Self.newTripID
+        tripPlannerController.removeRecentSearch(id: selectedPage)
+        selectedPage = next
+        show(page: next)
     }
 
     private var recentSearchIndicator: some View {

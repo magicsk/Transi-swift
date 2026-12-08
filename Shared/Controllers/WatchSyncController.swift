@@ -49,6 +49,7 @@ final class WatchSyncController: NSObject, WCSessionDelegate {
             )
         }
         context[Stored.tripRecentSearches] = try? JSONEncoder().encode(searches)
+        context[Stored.tripRemovedSearches] = defaults.data(forKey: Stored.tripRemovedSearches)
         #endif
         do {
             try session.updateApplicationContext(context)
@@ -102,7 +103,9 @@ final class WatchSyncController: NSObject, WCSessionDelegate {
         if let data = context[Stored.tripRecentSearches] as? Data,
            let searches = try? JSONDecoder().decode([RecentTripSearch].self, from: data)
         {
-            GlobalController.tripPlanner.mergeRecentSearches(searches)
+            let removedAt = (context[Stored.tripRemovedSearches] as? Data)
+                .flatMap { try? JSONDecoder().decode([String: Date].self, from: $0) } ?? [:]
+            GlobalController.tripPlanner.mergeRecentSearches(searches, removedAt: removedAt)
         }
         #endif
     }

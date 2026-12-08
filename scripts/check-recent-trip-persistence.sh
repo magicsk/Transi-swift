@@ -71,4 +71,18 @@ assert(failed.foundNothing && !expired.foundNothing, "Only searches that never s
 assert(!legacy[0].foundNothing && !legacy[1].foundNothing, "Legacy recents without a search date must stay")
 assert(!searches[0].foundNothing, "Saved results without a search date must stay")
 print("PASS: failed searches are told apart from expired and legacy ones")
+
+// A removed search stays removed on the watch unless it was searched again after the removal.
+let removedAt = [failed.id: secondDate]
+assert(expired.isRemoved(by: removedAt), "A copy searched before the removal goes")
+failed.searchedAt = secondDate.addingTimeInterval(1)
+assert(!failed.isRemoved(by: removedAt), "A search made again after the removal stays")
+assert(legacy[0].id != failed.id && !legacy[0].isRemoved(by: removedAt), "Other searches stay")
+var undated = RecentTripSearch(from: Stop(id: 4), to: Stop(id: 5))
+assert(undated.isRemoved(by: removedAt), "An undated copy of a removed search goes")
+undated.tripSavedAt = secondDate.addingTimeInterval(1)
+assert(!undated.isRemoved(by: removedAt), "Results saved after the removal keep it")
+let syncedRemovals = try decoder.decode([String: Date].self, from: JSONEncoder().encode(removedAt))
+assert(syncedRemovals == removedAt, "Removals must survive the sync")
+print("PASS: removed searches stay removed through the watch merge")
 SWIFT

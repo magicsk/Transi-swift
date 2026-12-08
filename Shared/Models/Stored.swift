@@ -12,6 +12,8 @@ struct Stored {
     static let stopsVersion = "stopsVersion"
     static let trip = "trip"
     static let tripRecentSearches = "trip_recent_searches"
+    /// When each recent search removed on the iPhone was removed, by its id, so the watch drops its copy too.
+    static let tripRemovedSearches = "trip_removed_searches"
     static let tripSearchID = "trip_search_id"
     static let tripSearchTimestamp = "trip_timestamp"
     static let tripSaveDuration = "trip_save_duration"

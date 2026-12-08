@@ -88,6 +88,12 @@ struct RecentTripSearch: Codable, Equatable, Identifiable {
     /// A search earlier versions saved when it started that never found a journey. Results that only expired keep
     /// their save date; searches saved before `searchedAt` was kept can't be told apart and stay.
     var foundNothing: Bool { searchedAt != nil && tripSavedAt == nil }
+
+    /// Removed from the history at `removedAt` (by id) and not searched again since.
+    func isRemoved(by removedAt: [String: Date]) -> Bool {
+        guard let removed = removedAt[id] else { return false }
+        return (searchedAt ?? tripSavedAt ?? .distantPast) <= removed
+    }
 }
 
 class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelegate {
@@ -925,9 +931,27 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
         )
     }
 
+    /// Drops the search from the history and its storage. The watch drops its copy too, unless searched there since.
+    func removeRecentSearch(id: RecentTripSearch.ID) {
+        recentSearches.removeAll { $0.id == id }
+        let searches = recentSearches
+        let removedAt = Date()
+        recentSearchQueue.async {
+            let defaults = UserDefaults.standard
+            defaults.save(customObject: searches, forKey: Stored.tripRecentSearches)
+            var removed = defaults.retrieve(object: [String: Date].self, forKey: Stored.tripRemovedSearches) ?? [:]
+            removed[id] = removedAt
+            // ponytail: the newest 20 removals; one older still on a watch that missed every sync since comes back.
+            let newest = removed.sorted { $0.value > $1.value }.prefix(20)
+            removed = Dictionary(uniqueKeysWithValues: newest.map { ($0.key, $0.value) })
+            defaults.save(customObject: removed, forKey: Stored.tripRemovedSearches)
+        }
+    }
+
     #if os(watchOS)
-    /// Adds the iPhone's recent searches to the watch's, newest first; a pair searched on both keeps the newer one.
-    func mergeRecentSearches(_ others: [RecentTripSearch]) {
+    /// Adds the iPhone's recent searches to the watch's, newest first; a pair searched on both keeps the newer one. A
+    /// search removed on the iPhone (`removedAt`, by id) goes unless the watch searched it again since.
+    func mergeRecentSearches(_ others: [RecentTripSearch], removedAt: [String: Date]) {
         recentSearchQueue.async {
             let defaults = UserDefaults.standard
             let own = defaults.retrieve(object: [RecentTripSearch].self, forKey: Stored.tripRecentSearches) ?? []
@@ -942,7 +966,7 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
                         return a != b ? a > b : $0.offset < $1.offset
                     }
                     .map(\.element)
-                    .filter { !$0.foundNothing && seen.insert($0.id).inserted }
+                    .filter { !$0.foundNothing && !$0.isRemoved(by: removedAt) && seen.insert($0.id).inserted }
                     .prefix(Self.recentSearchLimit)
             )
             defaults.save(customObject: merged, forKey: Stored.tripRecentSearches)
