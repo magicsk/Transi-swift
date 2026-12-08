@@ -82,7 +82,11 @@ struct TripPlannerView: View {
                     isOnScreen = true
                     if pageChange == nil { selectedPage = selectedPageID }
                 }
-                .onDisappear { isOnScreen = false }
+                .onDisappear {
+                    isOnScreen = false
+                    // Before another tab or a deep link sets the fields.
+                    settlePage()
+                }
                 .navigationTitle(Text("Trip planner"))
                 .navigationDestination(for: Journey.self) { journey in
                     // A new detail when another journey takes this one's place, like the trip followed instead.
