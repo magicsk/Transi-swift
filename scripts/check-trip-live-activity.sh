@@ -725,6 +725,61 @@ assert(alternatives.sameRoute.map(\.id) == ["72 10", "72 20"]
        && alternatives.best?.id == "83 -1 +240 s",
        "Departed ones dropped, two on the 72 and 31, three others by arrival: \(alternatives.sameRoute.map(\.id)), "
        + "\(alternatives.others.map(\.id))")
+// A destination a short walk from where the ride was missed: walking the whole way is one of the others.
+let onFoot = Journey(id: "walk", parts: [Part(
+    startStopName: "Hronská", endStopName: "Home", startDeparture: local("08:02"), endArrival: local("08:09"),
+    routeType: 64, tripHeadsign: "Walk"
+)])
+let withWalk = walkChange.alternatives(found + [onFoot], missed: 0, at: local("08:05"))
+assert(withWalk.others.contains { $0.id == "walk" } && onFoot.offer(asking: false) == "Walk 7 min to Home"
+       && onFoot.offer(asking: true) == "Or walk 7 min to Home",
+       "The whole way on foot stays, as walking directions: \(withWalk.others.map(\.id))")
+// It never leaves: shown from now on, and alone it doesn't stop the searches every 2 minutes.
+do {
+    let lost = TripMissed(part: 0, boarded: false, kind: .missed)
+    var search = TripAlternativeSearch()
+    _ = search.offer(lost, on: walkChange, now: local("08:02"))
+    search.start(lost, at: local("08:02"))
+    _ = search.receive([onFoot, later(5, line: "83")], for: lost)
+    let early = search.offer(lost, on: walkChange, now: local("08:03"))
+    assert(!early.search && early.missed.alternatives?.others.map(\.id) == ["walk", "83 5"],
+           "A ride still to catch: no new search yet: \(early)")
+    let late = search.offer(lost, on: walkChange, now: local("08:40"))
+    let walkNow = late.missed.alternatives?.others.first { $0.id == "walk" }?.parts?.first
+    assert(late.search && late.missed.alternatives?.others.map(\.id) == ["walk"]
+           && walkNow?.startDeparture == local("08:40") && walkNow?.endArrival == local("08:47")
+           && late.missed.alternatives?.best?.offer(asking: false) == "Walk 7 min to Home",
+           "Only the walk left: searched again, the walk leaving now: \(late)")
+}
+// A walk of 6 min 30 s keeps its length and arrival through a minute, and moves on with the next one, so the Live
+// Activity and the detail don't flip between 6 and 7 minutes on every refresh. It leaves at the next whole minute, so
+// it never arrives sooner than it can, nor before a bus that gets there first.
+do {
+    let shortWalk = Journey(id: "walk", parts: [Part(
+        startStopName: "Hronská", endStopName: "Home", startDeparture: local("08:02"), endArrival: local("08:08:30"),
+        routeType: 64, tripHeadsign: "Walk"
+    )])
+    func offered(_ time: String) -> TripAlternatives { walkChange.alternatives([shortWalk], missed: 0, at: local(time)) }
+    let (onMinute, early, later40, nextMinute) =
+        (offered("08:40"), offered("08:40:10"), offered("08:40:40"), offered("08:41:20"))
+    let texts = [onMinute, early, later40, nextMinute].map { $0.best?.offer(asking: false) }
+    assert(texts.allSatisfy { $0 == "Walk 6 min to Home" }, "The same length all through: \(texts)")
+    assert(onMinute.best?.parts?.first?.endArrival == local("08:46:30"), "On a whole minute it leaves then")
+    let walk40 = later40.best?.parts?.first
+    assert(walk40?.startDeparture == local("08:41") && walk40?.endArrival == local("08:47:30")
+           && walk40!.endArrival >= local("08:47:10") && early == later40,
+           "Never sooner than it can arrive, and steady within the minute: \(String(describing: walk40))")
+    assert(nextMinute.best?.parts?.first?.startDeparture == local("08:42") && nextMinute != later40,
+           "The next minute moves the walk on, which the trip detail shows")
+    // A bus arriving at 08:47 gets there before the walk leaving at 08:40:40 does, at 08:47:10.
+    let bus = Journey(id: "bus", parts: [Part(
+        startStopName: "Hronská", endStopName: "Home", startStopCode: "A", startDeparture: local("08:42"),
+        endArrival: local("08:47"), routeType: 3, tripHeadsign: "Home", routeShortName: "88"
+    )])
+    let ranked = walkChange.alternatives([shortWalk, bus], missed: 0, at: local("08:40:40"))
+    assert(ranked.others.map(\.id) == ["bus", "walk"] && ranked.best?.id == "bus",
+           "The bus first: \(ranked.others.map(\.id))")
+}
 var lostLive = confirmed
 let offered = tick(walkChange, &lostLive, fix(hronska), at: local("08:02:50"), alerted: ["lost-0"], found: found)
 assert(offered.state.step == .missed && offered.state.line == "83" && offered.state.time == local("08:03")
