@@ -62,4 +62,13 @@ assert(legacy[0].arrivalDepartureDate == firstDate && legacy[0].arrivalDeparture
 assert(legacy[1].arrivalDeparture == .departure && !legacy[1].arrivalDepartureCustomDate,
        "Original stop-only recents must keep their defaults")
 print("PASS: multiple saved trips, pagination results, exact dates and legacy recents")
+
+// A search saved when it started that never found journeys is dropped; expired results keep their save date.
+var failed = RecentTripSearch(from: Stop(id: 4), to: Stop(id: 5), searchedAt: firstDate)
+var expired = failed
+expired.tripSavedAt = firstDate.addingTimeInterval(5)
+assert(failed.foundNothing && !expired.foundNothing, "Only searches that never saved results count as failed")
+assert(!legacy[0].foundNothing && !legacy[1].foundNothing, "Legacy recents without a search date must stay")
+assert(!searches[0].foundNothing, "Saved results without a search date must stay")
+print("PASS: failed searches are told apart from expired and legacy ones")
 SWIFT

@@ -85,6 +85,9 @@ struct RecentTripSearch: Codable, Equatable, Identifiable {
         location = try container.decodeIfPresent(StopGps.self, forKey: .location)
     }
 
+    /// A search earlier versions saved when it started that never found a journey. Results that only expired keep
+    /// their save date; searches saved before `searchedAt` was kept can't be told apart and stay.
+    var foundNothing: Bool { searchedAt != nil && tripSavedAt == nil }
 }
 
 class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelegate {
@@ -117,6 +120,9 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
     /// The start the New trip page filled in; while From still has it and no destination is picked, the page is
     /// untouched and follows the setting.
     private var newTripFrom: Stop?
+    /// The search running now, saved to the history once its first page finds journeys; one that finds none is never
+    /// saved.
+    private var pendingSearch: RecentTripSearch?
 
     private static func iApiFormatter(_ format: String) -> DateFormatter {
         let formatter = DateFormatter()
@@ -169,6 +175,7 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
             serverAsked = false
             onlineAsked = false
             onlineFailed = false
+            pendingSearch = nil
         }
         if source == .initial && recordSearch {
             if restoredNowSearch {
@@ -176,7 +183,9 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
                 arrivalDepartureCustomDate = false
             }
             if !arrivalDepartureCustomDate { arrivalDepartureDate = Date() }
-            rememberCurrentSearch()
+            pendingSearch = currentSearch()
+            // Not the previous search's results while this one loads, or after it found nothing.
+            trip = Trip()
         }
         if source == .initial {
             searchRanAt = arrivalDepartureDate
@@ -269,9 +278,8 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
 
         guard let fromEnd = ends.plannerFrom, let toEnd = ends.plannerTo else {
             DispatchQueue.main.async {
-                self.loading = false
-                self.loadingMore = false
-                if !append { self.error = .noJourneys }
+                guard self.isCurrentSearch(generation) else { return }
+                if append { self.loadingMore = false } else { self.endSearchFindingNothing(.noJourneys) }
             }
             return
         }
@@ -296,8 +304,7 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
                     {
                         // They found nothing already, or can't search these ends. A failed connection isn't "no
                         // connections", which would wrongly suggest another time.
-                        self.loading = false
-                        self.error = self.onlineFailed ? .basic : .noJourneys
+                        self.endSearchFindingNothing(self.onlineFailed ? .basic : .noJourneys)
                     }
                     return
                 }
@@ -312,8 +319,7 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
                     self.trip.journey = self.sortedOfflineJourneys(existing + newJourneys)
                     self.cacheTripForCurrentSearch(self.trip)
                 } else if journeys.isEmpty {
-                    self.trip = Trip()
-                    self.error = .noJourneys
+                    self.endSearchFindingNothing(.noJourneys)
                 } else {
                     self.error = nil // Clear any previous errors
                     self.stopsInPlace = (nil, nil)
@@ -361,8 +367,7 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
                 } else if localReady {
                     self.fetchOfflineTrip(from: from, to: to, generation: generation)
                 } else {
-                    self.loading = false
-                    self.error = .noJourneys
+                    self.endSearchFindingNothing(.noJourneys)
                 }
             }
         }
@@ -662,9 +667,8 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
             self.loadingMore = false
 
             if source == .initial && newUnifiedJourneys.isEmpty {
-                self.trip = Trip()
                 // Every request failed: "no connections" would wrongly suggest another time.
-                self.error = rResult == nil && iResult == nil ? .basic : .noJourneys
+                self.endSearchFindingNothing(rResult == nil && iResult == nil ? .basic : .noJourneys)
                 return
             }
 
@@ -686,6 +690,22 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
                 self.cacheTripForCurrentSearch(self.trip)
             }
         }
+    }
+
+    /// Ends a search whose first page found no journeys. On the iPhone a saved search's page goes back to its saved
+    /// results and criteria, which page as before; without saved results it shows the Search button. The watch shows
+    /// the error, not results from another time.
+    private func endSearchFindingNothing(_ error: TripError) {
+        loading = false
+        loadingMore = false
+        trip = Trip()
+        #if os(iOS)
+        let id = RecentTripSearch(from: from, to: to).id
+        if let saved = recentSearches.first(where: { $0.id == id }), saved.trip != nil {
+            showRecentSearch(saved)
+        }
+        #endif
+        self.error = error
     }
 
     /// Journeys from `from` to `to` leaving around `date`, soonest first, for the followed trip's other connections.
@@ -844,6 +864,7 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
         restoredNowSearch = !search.arrivalDepartureCustomDate
         if let cachedTrip = search.trip {
             _ = generation(for: .initial)
+            pendingSearch = nil
             // Loading more of these results saves the search again, with this time.
             searchRanAt = search.arrivalDepartureDate
             searchLocation = search.location ?? Self.currentLocation
@@ -865,22 +886,22 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
 
     func currentSearchMatchesCriteria() -> Bool {
         let currentID = RecentTripSearch(from: from, to: to).id
-        guard let search = recentSearches.first(where: { $0.id == currentID }) else {
-            return false
-        }
+        // The search running, or the last one that found nothing, until another replaces it.
+        guard let search = pendingSearch?.id == currentID
+            ? pendingSearch : recentSearches.first(where: { $0.id == currentID })
+        else { return false }
         return search.arrivalDeparture == arrivalDeparture
             && (!arrivalDepartureCustomDate
                 || search.arrivalDepartureDate == arrivalDepartureDate)
     }
 
-    private func rememberCurrentSearch() {
-        guard from.name?.isEmpty == false, to.name?.isEmpty == false else { return }
-
+    /// The search in the fields, as the history keeps it.
+    private func currentSearch() -> RecentTripSearch {
         var savedFrom = from
         var savedTo = to
         savedFrom.score = nil
         savedTo.score = nil
-        let search = RecentTripSearch(
+        return RecentTripSearch(
             from: savedFrom,
             to: savedTo,
             arrivalDeparture: arrivalDeparture,
@@ -889,15 +910,13 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
             searchedAt: Date(),
             location: [from, to].contains { $0.id == Stop.actualLocation.id } ? searchLocation : nil
         )
+    }
 
+    /// The newest of the recent searches, in place of the same pair's earlier one. The caller saves them.
+    private func remember(_ search: RecentTripSearch) {
         recentSearches.removeAll { $0.id == search.id }
         recentSearches.insert(search, at: 0)
         recentSearches = Array(recentSearches.prefix(Self.recentSearchLimit))
-        let searches = recentSearches
-        recentSearchQueue.async {
-            UserDefaults.standard.removeObject(forKey: Stored.trip)
-            UserDefaults.standard.save(customObject: searches, forKey: Stored.tripRecentSearches)
-        }
 
         assert(
             recentSearches.first == search
@@ -923,7 +942,7 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
                         return a != b ? a > b : $0.offset < $1.offset
                     }
                     .map(\.element)
-                    .filter { seen.insert($0.id).inserted }
+                    .filter { !$0.foundNothing && seen.insert($0.id).inserted }
                     .prefix(Self.recentSearchLimit)
             )
             defaults.save(customObject: merged, forKey: Stored.tripRecentSearches)
@@ -934,6 +953,10 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
 
     private func cacheTripForCurrentSearch(_ trip: Trip) {
         let currentID = RecentTripSearch(from: from, to: to, trip: nil).id
+        if let search = pendingSearch, search.id == currentID {
+            pendingSearch = nil
+            remember(search)
+        }
         guard let index = recentSearches.firstIndex(where: { $0.id == currentID }) else { return }
         recentSearches[index].trip = trip
         // A "Now" search redone later is saved with the time it ran at, which it shows when restored.
@@ -949,6 +972,7 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
         let searches = recentSearches
         let cacheID = searches[index].cacheID
         recentSearchQueue.async {
+            UserDefaults.standard.removeObject(forKey: Stored.trip)
             UserDefaults.standard.save(customObject: searches, forKey: Stored.tripRecentSearches)
             UserDefaults.standard.set(cacheID, forKey: Stored.tripSearchID)
         }
@@ -986,6 +1010,7 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
     /// The New trip page: from the start chosen in Settings, to a destination still to pick, leaving now.
     func startNewTrip() {
         _ = generation(for: .initial)
+        pendingSearch = nil
         from = Self.newTripStart
         newTripFrom = from
         to = .empty
@@ -1050,7 +1075,7 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
             func canRestore(_ savedAt: Date?) -> Bool { Self.keepsResults(savedAt: savedAt, sinceLaunch: false) }
             var searches = Array((defaults.retrieve(
                 object: [RecentTripSearch].self, forKey: Stored.tripRecentSearches
-            ) ?? []).prefix(Self.recentSearchLimit))
+            ) ?? []).filter { !$0.foundNothing }.prefix(Self.recentSearchLimit))
             for index in searches.indices where !canRestore(searches[index].tripSavedAt) {
                 searches[index].trip = nil
             }
