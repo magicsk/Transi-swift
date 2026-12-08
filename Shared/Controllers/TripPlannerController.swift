@@ -1100,7 +1100,6 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
 
     /// Loads the recent searches, without the results kept for less long than the setting.
     func loadSavedTrip() {
-        let generation = searchGenerationLock.withLock { searchGeneration }
         recentSearchQueue.async {
             let defaults = UserDefaults.standard
             func canRestore(_ savedAt: Date?) -> Bool { Self.keepsResults(savedAt: savedAt, sinceLaunch: false) }
@@ -1121,8 +1120,11 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
             }
             let savedSearches = searches
             DispatchQueue.main.async {
-                guard self.isCurrentSearch(generation) else { return }
-                self.recentSearches = savedSearches
+                // Searches saved before the history loaded are newer; they were saved without it.
+                let newer = self.recentSearches
+                let older = savedSearches.filter { saved in !newer.contains { $0.id == saved.id } }
+                self.recentSearches = Array((newer + older).prefix(Self.recentSearchLimit))
+                if !newer.isEmpty { self.saveRecentSearches() }
             }
         }
     }
