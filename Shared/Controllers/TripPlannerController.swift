@@ -89,10 +89,13 @@ struct RecentTripSearch: Codable, Equatable, Identifiable {
     /// their save date; searches saved before `searchedAt` was kept can't be told apart and stay.
     var foundNothing: Bool { searchedAt != nil && tripSavedAt == nil }
 
+    /// When it was searched, or for searches saved before that was kept, when its results were saved.
+    var lastSearched: Date { searchedAt ?? tripSavedAt ?? .distantPast }
+
     /// Removed from the history at `removedAt` (by id) and not searched again since.
     func isRemoved(by removedAt: [String: Date]) -> Bool {
         guard let removed = removedAt[id] else { return false }
-        return (searchedAt ?? tripSavedAt ?? .distantPast) <= removed
+        return lastSearched <= removed
     }
 }
 
@@ -964,8 +967,7 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
         recentSearches = Array(
             (recentSearches + others).enumerated()
                 .sorted {
-                    let (a, b) = ($0.element.searchedAt ?? $0.element.tripSavedAt ?? .distantPast,
-                                  $1.element.searchedAt ?? $1.element.tripSavedAt ?? .distantPast)
+                    let (a, b) = ($0.element.lastSearched, $1.element.lastSearched)
                     return a != b ? a > b : $0.offset < $1.offset
                 }
                 .map(\.element)
@@ -992,9 +994,11 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
     private func cacheTripForCurrentSearch(_ trip: Trip) {
         let currentID = RecentTripSearch(from: from, to: to, trip: nil).id
         if let search = pendingSearch, search.id == currentID {
+            // Not a search started before its pair was removed, or before a newer search of it came from the iPhone;
+            // its results show but aren't saved, nor are their next pages.
+            let savedLater = recentSearches.first { $0.id == currentID }.map { $0.lastSearched > search.lastSearched }
+            guard !search.isRemoved(by: Self.removedSearches), savedLater != true else { return }
             pendingSearch = nil
-            // Not a search started before its pair was removed, here or, on the watch, on the iPhone.
-            guard !search.isRemoved(by: Self.removedSearches) else { return }
             remember(search)
         }
         guard let index = recentSearches.firstIndex(where: { $0.id == currentID }) else { return }

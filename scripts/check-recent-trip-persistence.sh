@@ -85,4 +85,9 @@ assert(!undated.isRemoved(by: removedAt), "Results saved after the removal keep 
 let syncedRemovals = try decoder.decode([String: Date].self, from: JSONEncoder().encode(removedAt))
 assert(syncedRemovals == removedAt, "Removals must survive the sync")
 print("PASS: removed searches stay removed through the watch merge")
+
+// A newer search of the same stops from the iPhone wins over an older one finishing on the watch.
+assert(failed.lastSearched == secondDate.addingTimeInterval(1) && undated.lastSearched == secondDate.addingTimeInterval(1)
+       && legacy[0].lastSearched == .distantPast, "The search date leads, then the save date")
+print("PASS: searches compare by when they were made")
 SWIFT
