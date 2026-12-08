@@ -934,11 +934,10 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
     /// Drops the search from the history and its storage. The watch drops its copy too, unless searched there since.
     func removeRecentSearch(id: RecentTripSearch.ID) {
         recentSearches.removeAll { $0.id == id }
-        let searches = recentSearches
+        saveRecentSearches()
         let removedAt = Date()
         recentSearchQueue.async {
             let defaults = UserDefaults.standard
-            defaults.save(customObject: searches, forKey: Stored.tripRecentSearches)
             var removed = defaults.retrieve(object: [String: Date].self, forKey: Stored.tripRemovedSearches) ?? [:]
             removed[id] = removedAt
             // ponytail: the newest 20 removals; one older still on a watch that missed every sync since comes back.
@@ -952,28 +951,36 @@ class TripPlannerController: NSObject, ObservableObject, CLLocationManagerDelega
     /// Adds the iPhone's recent searches to the watch's, newest first; a pair searched on both keeps the newer one. A
     /// search removed on the iPhone (`removedAt`, by id) goes unless the watch searched it again since.
     func mergeRecentSearches(_ others: [RecentTripSearch], removedAt: [String: Date]) {
-        recentSearchQueue.async {
-            let defaults = UserDefaults.standard
-            let own = defaults.retrieve(object: [RecentTripSearch].self, forKey: Stored.tripRecentSearches) ?? []
-            var seen = Set<String>()
-            // Searches saved before `searchedAt` was kept fall back to when their results were saved; without either
-            // they go last, keeping their order.
-            let merged = Array(
-                (own + others).enumerated()
-                    .sorted {
-                        let (a, b) = ($0.element.searchedAt ?? $0.element.tripSavedAt ?? .distantPast,
-                                      $1.element.searchedAt ?? $1.element.tripSavedAt ?? .distantPast)
-                        return a != b ? a > b : $0.offset < $1.offset
-                    }
-                    .map(\.element)
-                    .filter { !$0.foundNothing && !$0.isRemoved(by: removedAt) && seen.insert($0.id).inserted }
-                    .prefix(Self.recentSearchLimit)
-            )
-            defaults.save(customObject: merged, forKey: Stored.tripRecentSearches)
-            DispatchQueue.main.async { self.recentSearches = merged }
-        }
+        // On the main thread like every change to the history, after the queue, so after the history loaded at launch.
+        recentSearchQueue.async { DispatchQueue.main.async { self.merge(others, removedAt: removedAt) } }
+    }
+
+    private func merge(_ others: [RecentTripSearch], removedAt: [String: Date]) {
+        var seen = Set<String>()
+        // Searches saved before `searchedAt` was kept fall back to when their results were saved; without either
+        // they go last, keeping their order.
+        recentSearches = Array(
+            (recentSearches + others).enumerated()
+                .sorted {
+                    let (a, b) = ($0.element.searchedAt ?? $0.element.tripSavedAt ?? .distantPast,
+                                  $1.element.searchedAt ?? $1.element.tripSavedAt ?? .distantPast)
+                    return a != b ? a > b : $0.offset < $1.offset
+                }
+                .map(\.element)
+                .filter { !$0.foundNothing && !$0.isRemoved(by: removedAt) && seen.insert($0.id).inserted }
+                .prefix(Self.recentSearchLimit)
+        )
+        saveRecentSearches()
     }
     #endif
+
+    /// Saves the history as it is now. It changes on the main thread only and is saved in that order.
+    private func saveRecentSearches() {
+        let searches = recentSearches
+        recentSearchQueue.async {
+            UserDefaults.standard.save(customObject: searches, forKey: Stored.tripRecentSearches)
+        }
+    }
 
     private func cacheTripForCurrentSearch(_ trip: Trip) {
         let currentID = RecentTripSearch(from: from, to: to, trip: nil).id
